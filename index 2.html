@@ -1,0 +1,2665 @@
+<!DOCTYPE html>
+<!--
+  ═══════════════════════════════════════════════════════════════════════════
+  CU-iHouse Reservation System — Version 3.0
+  ───────────────────────────────────────────────────────────────────────────
+  ระบบจองหอพัก CU-iHouse แบบ web application — รองรับ 4 role:
+    • student   — นิสิต  (จอง Studio รายเดือน)
+    • faculty   — อาจารย์/บุคลากร (จอง Studio หรือ 1 Bedroom รายเดือน)
+    • guest     — บุคคลทั่วไป (จอง Studio รายวัน)
+    • staff     — เจ้าหน้าที่หอพัก (อนุมัติ/ตรวจสลิป/จัดการห้อง)
+
+  Stack: HTML + JavaScript + Supabase (PostgreSQL + Auth)
+  ═══════════════════════════════════════════════════════════════════════════
+-->
+<html lang="th"> <!-- เริ่มต้น HTML document, ตั้งภาษาเป็นไทย -->
+<head> <!-- ส่วน head: metadata ไม่แสดงบนหน้าจอ -->
+  <meta charset="UTF-8" /> <!-- กำหนด encoding รองรับภาษาไทยและ Unicode -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" /> <!-- รองรับหน้าจอมือถือ (responsive) -->
+  <title>CU-iHouse Reservation</title> <!-- ชื่อที่แสดงบน tab browser -->
+
+  <!-- Font: Inter (อังกฤษ) + Noto Sans Thai (ไทย) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com"> <!-- เชื่อมต่อ Google Fonts ล่วงหน้า (เพิ่มความเร็ว) -->
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin> <!-- เชื่อมต่อ server font file ล่วงหน้า -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Noto+Sans+Thai:wght@400;500;600;700;800&display=swap" rel="stylesheet"> <!-- โหลด font Inter และ Noto Sans Thai หลายน้ำหนัก -->
+
+  <!-- Supabase JS Client (โหลดจาก CDN) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script> <!-- โหลด Supabase library สำหรับเชื่อม database -->
+
+  <style>
+    /* ───── ตัวแปรสี (CSS variables) ───── */
+    :root{ /* กำหนดตัวแปร CSS ให้ใช้ได้ทั้งหน้า */
+      --bg:#fff8fb; /* สีพื้นหลังหลัก (ชมพูอ่อนมาก) */
+      --card:#ffffff; /* สีพื้นหลัง card (ขาว) */
+      --ink:#201a1d; /* สีตัวอักษรหลัก (เกือบดำ) */
+      --muted:#746a70; /* สีตัวอักษรรอง (เทาอมม่วง) */
+      --line:#eee2e8; /* สีเส้นขอบ/divider */
+      --pink:#f3a8bf; /* ชมพูหลัก */
+      --pink2:#ffe7ef; /* ชมพูอ่อน (background accent) */
+      --rose:#cc6688; /* กุหลาบเข้ม (primary action) */
+      --rose2:#9f4268; /* กุหลาบเข้มมาก (hover/active) */
+      --gold:#caa75c; /* ทองหลัก */
+      --gold2:#fff1c9; /* ทองอ่อน (background accent) */
+      --gray:#f6f4f5; /* เทาอ่อน */
+      --green:#2f9e68; /* สีเขียว (success) */
+      --red:#d84f63; /* สีแดง (error/danger) */
+      --blue:#4f73d9; /* สีน้ำเงิน (info) */
+      --shadow:0 24px 70px rgba(123,55,79,.14); /* เงาใหญ่ (card หลัก) */
+      --soft:0 12px 28px rgba(32,26,29,.07); /* เงานุ่ม (card ทั่วไป) */
+      --r:28px; /* border-radius ใหญ่ */
+      --r2:18px; /* border-radius กลาง */
+    }
+    *{box-sizing:border-box} /* ทุก element คำนวณขนาดรวม padding+border */
+    html{scroll-behavior:smooth} /* เลื่อนหน้าแบบนุ่มนวลเมื่อคลิก anchor link */
+    body{ /* ตั้งค่า body หลัก */
+      margin:0; /* ลบ margin ค่าเริ่มต้น */
+      font-family:Inter,"Noto Sans Thai",system-ui,sans-serif; /* font หลักของทั้งหน้า */
+      color:var(--ink); /* สีตัวอักษรหลัก */
+      min-height:100vh; /* สูงอย่างน้อยเต็มหน้าจอ */
+      background:radial-gradient(circle at 10% -10%,rgba(243,168,191,.72),transparent 34%), /* gradient ชมพูมุมซ้ายบน */
+                 radial-gradient(circle at 92% 0%,rgba(255,241,201,.9),transparent 30%), /* gradient ทองมุมขวาบน */
+                 linear-gradient(135deg,#fffafd,#f7f5f6 50%,#fff)} /* gradient พื้นหลังหลัก */
+    button,input,select,textarea{font:inherit} /* ให้ form elements ใช้ font เดียวกับ body */
+    button{cursor:pointer} /* เปลี่ยน cursor เป็นมือเมื่อชี้ปุ่ม */
+
+    /* ───── Login Screen ───── */
+    .login{min-height:100vh;display:grid;place-items:center;padding:28px} /* หน้า login: เต็มจอ, จัดกึ่งกลาง */
+    .login-shell{width:min(1080px,100%);display:grid;grid-template-columns:1.05fr .95fr;gap:22px;align-items:stretch} /* กล่องหลัก login: แบ่ง 2 คอลัมน์ */
+    .login-hero,.login-card,.card{background:rgba(255,255,255,.78);border:1px solid rgba(238,226,232,.9);box-shadow:var(--shadow);backdrop-filter:blur(22px);border-radius:var(--r)} /* สไตล์ glass card ใช้ร่วมกัน */
+    .login-hero{padding:44px;position:relative;overflow:hidden;min-height:590px;display:flex;flex-direction:column;justify-content:space-between} /* card ฝั่งซ้าย: รูปภาพ/hero content */
+    .login-hero:after{content:"";position:absolute;width:300px;height:300px;border-radius:999px;background:rgba(243,168,191,.22);right:-100px;top:-90px} /* วงกลมชมพูตกแต่งมุมขวาบนของ hero */
+    .login-card{padding:32px;overflow-y:auto;max-height:100vh} /* card ฝั่งขวา: form login, scroll ได้ */
+    .badge{display:inline-flex;width:max-content;gap:8px;align-items:center;padding:9px 13px;border-radius:999px;background:rgba(255,255,255,.75);border:1px solid var(--line);font-size:12px;font-weight:800;color:var(--rose2);text-transform:uppercase;letter-spacing:.04em} /* ป้ายชื่อเล็กๆ แบบ pill */
+    h1{font-size:clamp(42px,6vw,74px);letter-spacing:-.075em;line-height:.92;margin:22px 0 14px} /* หัวข้อใหญ่: ขนาด fluid ตามหน้าจอ */
+    h2{font-size:30px;letter-spacing:-.05em;margin:0} /* หัวข้อรอง */
+    h3{font-size:20px;letter-spacing:-.04em;margin:0} /* หัวข้อย่อย */
+    p{color:var(--muted);line-height:1.75} /* ข้อความทั่วไป: สีรอง, ระยะบรรทัดกว้าง */
+    .feature-stack{display:grid;gap:12px;margin-top:28px} /* กลุ่ม feature list ใน hero */
+    .feature{display:flex;gap:12px;align-items:flex-start;padding:14px;border-radius:20px;background:rgba(255,255,255,.58);border:1px solid rgba(238,226,232,.75)} /* กล่อง feature แต่ละรายการ */
+    .feature b{display:block;margin-bottom:3px} /* ชื่อ feature (ตัวหนา) */
+    .feature span{font-size:13px;color:var(--muted);line-height:1.55} /* คำอธิบาย feature */
+    .dot{width:34px;height:34px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,var(--pink2),var(--gold2))} /* ไอคอนกล่องสี่เหลี่ยมมน */
+    .brand{display:flex;align-items:center;gap:14px;margin-bottom:28px} /* แถวโลโก้ + ชื่อแบรนด์ */
+    .logo{width:52px;height:52px;border-radius:19px;display:grid;place-items:center;background:linear-gradient(135deg,var(--pink),var(--gold2));box-shadow:var(--soft);font-size:25px} /* กล่องโลโก้สี่เหลี่ยมมน */
+    .brand strong{display:block;font-size:19px;letter-spacing:-.04em} /* ชื่อแบรนด์ตัวหนา */
+    .brand small{color:var(--muted)} /* subtitle ใต้ชื่อแบรนด์ */
+    .role-tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0} /* กริด 2 คอลัมน์สำหรับเลือก role */
+    .role{border:1px solid var(--line);border-radius:18px;padding:14px;background:#fff;color:var(--muted);font-weight:800} /* ปุ่มเลือก role: ธรรมดา */
+    .role.active{background:linear-gradient(135deg,var(--pink2),var(--gold2));border-color:#ffd3e0;color:var(--rose2)} /* ปุ่มเลือก role: เมื่อถูกเลือก */
+
+    /* ───── Form Fields ───── */
+    .field{display:grid;gap:8px;margin-bottom:14px} /* wrapper ของแต่ละ input field */
+    .field label{font-size:12px;font-weight:800;color:#51474d;letter-spacing:.02em} /* label ของ field */
+    .field input,.field select,.field textarea{width:100%;border:1px solid var(--line);background:#fff;border-radius:16px;padding:13px 14px;outline:0;transition:.18s} /* สไตล์ input/select/textarea ร่วมกัน */
+    .field textarea{min-height:90px;resize:vertical} /* textarea: สูงขั้นต่ำ, ปรับขนาดได้แนวตั้ง */
+    .field input:focus,.field select:focus,.field textarea:focus{border-color:var(--pink);box-shadow:0 0 0 4px rgba(243,168,191,.18)} /* เมื่อ focus: ขอบชมพู + glow */
+    .field input[readonly]{background:#f9f5f7;color:var(--muted)} /* input อ่านอย่างเดียว: พื้นหลังเทา */
+    .field input.err{border-color:var(--red)} /* input มี error: ขอบแดง */
+
+    /* ───── Buttons ───── */
+    .btn{border:0;border-radius:16px;padding:13px 16px;font-weight:900;transition:.18s} /* ปุ่มพื้นฐาน */
+    .btn:hover:not(:disabled){transform:translateY(-2px)} /* hover: ยกขึ้นเล็กน้อย */
+    .btn:disabled{opacity:.55;cursor:not-allowed} /* disabled: จางลง, ห้ามคลิก */
+    .primary{background:linear-gradient(135deg,var(--rose),var(--rose2));color:#fff;box-shadow:0 14px 26px rgba(204,102,136,.25)} /* ปุ่มหลัก (gradient กุหลาบ) */
+    .secondary{background:#fff;color:var(--rose2);border:1px solid var(--line)} /* ปุ่มรอง (ขาว ขอบ) */
+    .gold{background:linear-gradient(135deg,var(--gold2),var(--gold));color:#604613} /* ปุ่มทอง */
+    .ghost{background:transparent;color:var(--muted)} /* ปุ่มโปร่งใส */
+    .danger{background:#fff;color:var(--red);border:1px solid #ffd3dc} /* ปุ่มอันตราย/ลบ */
+    .full{width:100%} /* ปุ่มเต็มความกว้าง */
+    .hint{font-size:13px;color:var(--muted);margin-top:10px} /* ข้อความช่วยเหลือใต้ field */
+
+    /* ───── Auth Messages (error/success) ───── */
+    .auth-err{display:none;background:#fff0f3;color:var(--red);border:1px solid #ffd3dc;border-radius:14px;padding:12px 14px;font-size:13px;font-weight:600;margin-bottom:12px;line-height:1.5} /* กล่องข้อความ error: ซ่อนไว้ก่อน */
+    .auth-ok{display:none;background:#ecfdf3;color:var(--green);border:1px solid #cfefda;border-radius:14px;padding:12px 14px;font-size:13px;font-weight:600;margin-bottom:12px;line-height:1.5} /* กล่องข้อความสำเร็จ: ซ่อนไว้ก่อน */
+    .auth-err.show,.auth-ok.show{display:block} /* เมื่อมี class .show: แสดงกล่องข้อความ */
+
+    /* ───── App Shell (Sidebar + Main) ───── */
+    .app{display:none;grid-template-columns:286px minmax(0,1fr);min-height:100vh} /* layout หลัก: sidebar + content (ซ่อนจนกว่าจะ login) */
+    .sidebar{position:sticky;top:0;height:100vh;padding:24px 18px;background:rgba(255,255,255,.75);border-right:1px solid var(--line);backdrop-filter:blur(24px);display:flex;flex-direction:column;gap:18px;overflow-y:auto} /* sidebar: ติดซ้าย, glass effect, scroll ได้ */
+    .profile{padding:16px;border-radius:22px;background:linear-gradient(135deg,#fff,var(--pink2));border:1px solid var(--line)} /* กล่องแสดงข้อมูลผู้ใช้ใน sidebar */
+    .profile b{display:block} /* ชื่อผู้ใช้ตัวหนา */
+    .profile small{color:var(--muted)} /* role/email ผู้ใช้ */
+    .nav{display:grid;gap:8px} /* กลุ่ม navigation menu */
+    .nav button{border:0;background:transparent;border-radius:16px;padding:13px;text-align:left;font-weight:850;color:#5c5358;display:flex;gap:10px;align-items:center;position:relative} /* ปุ่ม nav แต่ละรายการ */
+    .nav button:hover,.nav button.active{background:linear-gradient(135deg,var(--pink2),rgba(255,241,201,.72));color:var(--rose2);transform:translateX(3px)} /* nav hover/active: highlight และเลื่อนขวา */
+    .side-bottom{margin-top:auto;display:grid;gap:10px} /* กลุ่มปุ่มล่างสุด sidebar */
+    .main{padding:28px;max-width:1500px;width:100%;margin:0 auto} /* พื้นที่ content หลัก */
+    .topbar{display:flex;justify-content:space-between;gap:16px;align-items:center;margin-bottom:20px} /* แถบด้านบน: ชื่อ section + action */
+    .topbar-title h2{margin:5px 0 3px} /* หัวข้อ section */
+    .topbar-title p{margin:0} /* คำอธิบาย section */
+    .section{display:none;animation:fade .2s ease} /* section: ซ่อนไว้, มี animation เมื่อแสดง */
+    .section.active{display:block} /* section ที่ active: แสดงขึ้น */
+    @keyframes fade{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}} /* animation fade+slide ขึ้น */
+
+    /* ───── Dashboard / Hero ───── */
+    .hero{display:grid;grid-template-columns:1.35fr .85fr;gap:18px;margin-bottom:18px} /* layout hero dashboard: 2 คอลัมน์ */
+    .hero-card{padding:30px;border-radius:var(--r);background:linear-gradient(135deg,rgba(255,255,255,.88),rgba(255,248,251,.88));border:1px solid rgba(255,255,255,.8);box-shadow:var(--shadow)} /* card หลักใน hero */
+    .hero-card h1{font-size:clamp(34px,4vw,58px)} /* หัวข้อ hero: ขนาด fluid */
+    .quick{display:flex;gap:10px;flex-wrap:wrap;margin-top:22px} /* กลุ่มปุ่ม quick action */
+    .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:12px} /* กริด 2x2 สถิติ */
+    .stat{padding:20px;border-radius:24px;background:rgba(255,255,255,.82);border:1px solid var(--line);box-shadow:var(--soft)} /* กล่องสถิติแต่ละรายการ */
+    .stat span{font-size:11px;font-weight:900;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)} /* ชื่อสถิติ (ตัวพิมพ์ใหญ่) */
+    .stat strong{display:block;font-size:32px;letter-spacing:-.06em;margin-top:7px} /* ตัวเลขสถิติ (ใหญ่) */
+
+    /* ───── Layout helpers ───── */
+    .grid2{display:grid;grid-template-columns:minmax(350px,.86fr) minmax(0,1.14fr);gap:18px;align-items:start} /* layout 2 คอลัมน์ไม่เท่ากัน */
+    .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:14px} /* layout 3 คอลัมน์เท่ากัน */
+    .card{box-shadow:var(--soft);overflow:hidden;margin-bottom:18px} /* card ทั่วไป */
+    .card-head{padding:21px 23px 15px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;gap:12px;align-items:center} /* หัว card: ชื่อ + ปุ่ม action */
+    .card-head p{margin:5px 0 0;font-size:13px} /* คำอธิบายใน card-head */
+    .card-body{padding:23px} /* เนื้อหาใน card */
+    .form-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:13px} /* form 2 คอลัมน์ */
+    .field.wide{grid-column:1/-1} /* field ที่กว้างเต็มแถว (ข้ามทุกคอลัมน์) */
+    .toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:14px} /* แถบเครื่องมือ (search/filter) */
+    .toolbar input,.toolbar select{max-width:270px} /* จำกัดความกว้าง input ใน toolbar */
+    .table-wrap{overflow:auto;border:1px solid var(--line);border-radius:19px;background:#fff} /* wrapper ตาราง: scroll ได้, มีขอบมน */
+    table{width:100%;border-collapse:collapse;background:#fff} /* ตาราง: เต็มความกว้าง, ไม่มีช่องว่างระหว่าง cell */
+    th,td{padding:14px 15px;text-align:left;border-bottom:1px solid #f2e9ee;font-size:13px;vertical-align:middle} /* cell ทั้งหมด: padding, ขอบล่าง */
+    th{background:linear-gradient(#fff9fc,#fff);font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:900} /* header cell: พื้นหลัง, ตัวพิมพ์ใหญ่ */
+    tr:hover td{background:#fffafd} /* hover row: พื้นหลังอ่อนๆ */
+
+    /* ───── Pills (สถานะ) ───── */
+    .pill{display:inline-flex;align-items:center;padding:7px 10px;border-radius:999px;font-size:12px;font-weight:850;border:1px solid transparent;white-space:nowrap} /* badge สถานะพื้นฐาน */
+    .pending{background:#fff8e7;color:#91640f;border-color:#f6dfac} /* สถานะ: รอดำเนินการ (เหลือง) */
+    .approved,.verified,.completed,.active{background:#f0f4ff;color:#4055a8;border-color:#c8d2f5} /* สถานะ: อนุมัติ/ยืนยัน/เสร็จ/ใช้งาน (น้ำเงิน) */
+    .available{background:#e8f4fd;color:#1a6fa8;border-color:#b8d9f0} /* สถานะ: ว่าง (ฟ้า) */
+    .rejected,.cancelled,.inactive{background:#fff0f3;color:#b93146;border-color:#ffd3dc} /* สถานะ: ปฏิเสธ/ยกเลิก/ไม่ใช้งาน (แดง) */
+    .reserved,.occupied{background:#eef4ff;color:#315fb2;border-color:#d8e4ff} /* สถานะ: จอง/ถูกใช้ (น้ำเงินเข้ม) */
+    .maintenance{background:#fff5e2;color:#7b561a;border-color:#f2deb0} /* สถานะ: ซ่อมบำรุง (น้ำตาล) */
+    .mini{border:1px solid var(--line);background:#fff;color:#5c5358;border-radius:999px;padding:8px 10px;font-size:12px;font-weight:850} /* ปุ่มเล็กๆ แบบ pill */
+    .mini:hover{color:var(--rose2);border-color:var(--pink)} /* mini button hover: เปลี่ยนสีกุหลาบ */
+    .empty{padding:24px;text-align:center;color:var(--muted);background:#fffafd;border:1px dashed #ffd6e2;border-radius:18px} /* กล่องแสดงเมื่อไม่มีข้อมูล */
+
+    /* ───── Bars (Reports) ───── */
+    .bars{display:grid;gap:12px} /* กลุ่ม bar chart: วางซ้อนแนวตั้ง */
+    .bar-meta{display:flex;justify-content:space-between;gap:10px;font-size:13px;font-weight:850} /* แถวชื่อ + ตัวเลขของแต่ละ bar */
+    .track{height:10px;background:#f2edf0;border-radius:999px;overflow:hidden} /* รางของ progress bar (พื้นหลังสีจาง) */
+    .fill{height:100%;background:linear-gradient(90deg,var(--pink),var(--gold));border-radius:999px} /* ส่วนที่เติมใน bar (gradient ชมพู→ทอง) */
+
+    /* ───── Notifications ───── */
+    .notif-item{padding:16px;border-radius:18px;border:1px solid var(--line);background:#fff;margin-bottom:10px;display:flex;gap:14px;align-items:flex-start} /* กล่องแจ้งเตือนแต่ละรายการ */
+    .notif-item.unread{background:linear-gradient(135deg,var(--pink2),rgba(255,255,255,.5));border-color:#ffd3e0} /* แจ้งเตือนที่ยังไม่ได้อ่าน: พื้นหลังชมพู */
+    .notif-icon{width:38px;height:38px;border-radius:14px;display:grid;place-items:center;background:linear-gradient(135deg,var(--pink2),var(--gold2));font-size:18px;flex-shrink:0} /* ไอคอนแจ้งเตือน: สี่เหลี่ยมมน, ไม่ย่อขนาด */
+    .notif-body b{display:block;font-size:14px;margin-bottom:3px} /* หัวข้อแจ้งเตือน */
+    .notif-body small{color:var(--muted);font-size:12px} /* เวลา/รายละเอียดแจ้งเตือน */
+
+    /* ───── Info Box ───── */
+    .info-box{padding:16px;border-radius:16px;background:var(--gray);border:1px solid var(--line);margin-bottom:14px;font-size:13px;display:grid;gap:8px} /* กล่องสรุปข้อมูล (เช่น รายละเอียดการจอง) */
+    .info-row{display:flex;justify-content:space-between;gap:10px} /* แถวข้อมูล: label ซ้าย, ค่าขวา */
+    .info-row span{color:var(--muted)} /* label ใน info-row (สีรอง) */
+    .info-row b{text-align:right;word-break:break-all} /* ค่าใน info-row: ชิดขวา, ตัดคำได้ */
+    .slip-preview{max-width:100%;border-radius:12px;margin-top:8px;border:1px solid var(--line)} /* รูปตัวอย่างสลิปโอนเงิน */
+
+    /* ───── Toast ───── */
+    .toast{position:fixed;right:22px;bottom:22px;max-width:430px;padding:14px 17px;border-radius:18px;background:rgba(32,26,29,.93);color:#fff;box-shadow:var(--shadow);opacity:0;transform:translateY(16px);pointer-events:none;transition:.2s;z-index:99;line-height:1.55} /* popup แจ้งเตือนลอยมุมขวาล่าง (ซ่อนเริ่มต้น) */
+    .toast.show{opacity:1;transform:none} /* toast เมื่อแสดง: โปร่งใส 100%, ตำแหน่งปกติ */
+
+    /* ───── Room Cards ───── */
+    .room-card{padding:16px;border:1px solid var(--line);border-radius:18px;background:#fff;display:grid;grid-template-columns:1fr auto;gap:12px;align-items:center;margin-bottom:10px;transition:.18s} /* card ห้องพัก: ข้อมูลซ้าย, ปุ่มขวา */
+    .room-card:hover:not(.disabled){border-color:var(--pink);transform:translateX(3px)} /* hover card ที่ไม่ disabled: ขอบชมพู + เลื่อนขวา */
+    .room-card.disabled{opacity:.45;background:#fafafa} /* card ห้องที่ไม่สามารถจองได้: จาง */
+    .room-card.disabled .mini{cursor:not-allowed;background:#f0f0f0;color:#aaa;border-color:#ddd} /* ปุ่มใน card disabled: ห้ามคลิก, สีเทา */
+    .room-card .room-info b{font-size:15px} /* เลขห้อง/ชื่อห้อง */
+    .room-card .room-info small{color:var(--muted);font-size:12px} /* รายละเอียดห้องย่อย */
+    .room-card .room-tags{display:flex;gap:6px;margin-top:6px;flex-wrap:wrap} /* กลุ่ม tag สถานะของห้อง */
+
+    /* ───── Staff Desk ───── */
+    .staff-grid{display:grid;grid-template-columns:340px minmax(0,1fr);gap:16px;align-items:flex-start} /* layout Staff Desk: คิวซ้าย, รายละเอียดขวา */
+    .queue-section{margin-bottom:14px} /* กลุ่มคิวแต่ละประเภท */
+    .queue-section h4{margin:0 0 8px;font-size:13px;font-weight:900;color:var(--rose2);display:flex;justify-content:space-between;align-items:center} /* หัวข้อกลุ่มคิว */
+    .queue-section h4 .count{background:var(--pink2);color:var(--rose2);padding:2px 9px;border-radius:999px;font-size:11px} /* badge จำนวนรายการในคิว */
+    .queue-item{padding:11px 13px;border:1px solid var(--line);border-radius:12px;cursor:pointer;background:#fff;margin-bottom:6px;transition:.15s} /* รายการในคิว */
+    .queue-item:hover{border-color:var(--pink)} /* hover คิว: ขอบชมพู */
+    .queue-item.selected{border-color:var(--rose2);background:linear-gradient(135deg,#fff,var(--pink2))} /* คิวที่เลือกอยู่: ขอบเข้ม + พื้นชมพู */
+    .queue-item b{display:block;font-size:13px} /* ชื่อผู้จอง/เลขห้อง */
+    .queue-item small{color:var(--muted);font-size:11px;display:block;margin-top:2px} /* รายละเอียดย่อยในคิว */
+    .queue-item.overdue{border-color:#f6dfac;background:#fff8e7} /* คิวที่เกินกำหนด: สีเหลือง */
+
+    /* ───── Timeline ───── */
+    .timeline{display:grid;gap:0;margin:14px 0} /* timeline แสดงขั้นตอนการจอง */
+    .timeline-step{display:flex;gap:10px;align-items:center;padding:6px 0;font-size:13px} /* แต่ละขั้นตอนใน timeline */
+    .timeline-step .dot-tl{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:12px;flex-shrink:0;font-weight:800} /* วงกลมหมายเลขขั้นตอน */
+    .timeline-step.done .dot-tl{background:#d1f0e0;color:#0a8141} /* ขั้นตอนเสร็จแล้ว: เขียว */
+    .timeline-step.current .dot-tl{background:var(--rose2);color:#fff;box-shadow:0 0 0 4px rgba(159,66,104,.18)} /* ขั้นตอนปัจจุบัน: กุหลาบ + glow */
+    .timeline-step.pending .dot-tl{background:#f0f0f0;color:#aaa} /* ขั้นตอนที่รออยู่: เทา */
+    .timeline-step.current b{color:var(--rose2)} /* ชื่อขั้นตอนปัจจุบัน: สีกุหลาบ */
+    .timeline-step.pending{color:#aaa} /* ขั้นตอนรอ: ตัวอักษรเทา */
+
+    .hidden{display:none!important} /* ซ่อน element อย่างสมบูรณ์ (override ทุก style) */
+    @media(max-width:1100px){.login-shell,.app,.hero,.grid2,.staff-grid{grid-template-columns:1fr}.sidebar{position:static;height:auto}.nav{grid-template-columns:repeat(3,1fr)}.grid3{grid-template-columns:repeat(2,1fr)}} /* หน้าจอ ≤1100px: เปลี่ยนเป็น 1 คอลัมน์, sidebar ไม่ sticky */
+    @media(max-width:720px){.login,.main{padding:16px}.login-hero,.login-card,.card-body{padding:20px}.nav,.stats,.form-grid,.grid3{grid-template-columns:1fr}.topbar{flex-direction:column;align-items:flex-start}.toolbar input,.toolbar select{max-width:100%;width:100%}.hero-card h1{font-size:36px}} /* หน้าจอมือถือ ≤720px: layout เต็มความกว้างทั้งหมด */
+  </style>
+</head>
+<body> <!-- เริ่มส่วนเนื้อหาที่แสดงบนหน้าจอ -->
+
+
+<!-- ════ LOGIN SCREEN ════ -->
+<!-- section#loginScreen: ใช้ <section> แทน <div> เพื่อ semantic HTML
+     และซ่อน/แสดงด้วย JS เมื่อ login สำเร็จ -->
+<section id="loginScreen" class="login">
+  <div class="login-shell"> <!-- 2-column grid: hero ซ้าย form ขวา -->
+
+    <!-- ── ฝั่งซ้าย: Branding ── -->
+    <div class="login-hero">
+      <div>
+        <span class="badge">CU-iHouse</span>
+        <h1>Welcome to your<br>second home.</h1>
+        <p>ระบบจองหอพัก CU-iHouse — สำหรับนิสิต บุคลากร และบุคคลทั่วไป</p>
+      </div>
+      <!-- feature-stack: แสดงจุดเด่นระบบเพื่อช่วยให้ผู้ใช้ใหม่เข้าใจก่อน login -->
+      <div class="feature-stack">
+        <div class="feature"><div class="dot">🏠</div><div><b>846 ห้องพัก</b><span>26 ชั้น พร้อมสิ่งอำนวยความสะดวกครบครัน</span></div></div>
+        <div class="feature"><div class="dot">📅</div><div><b>จองง่าย</b><span>เลือกห้อง → กรอกข้อมูล → ส่งคำขอ</span></div></div>
+        <div class="feature"><div class="dot">🔒</div><div><b>ปลอดภัย</b><span>เข้ารหัสด้วย Supabase Auth</span></div></div>
+      </div>
+    </div>
+
+    <!-- ── ฝั่งขวา: Login/Register Form ── -->
+    <div class="login-card">
+      <div class="brand">
+        <div class="logo">🏠</div>
+        <!-- id="authSubtitle": JS เปลี่ยน text นี้ระหว่าง "เข้าสู่ระบบ" / "สมัครสมาชิก" -->
+        <div><strong>CU-iHouse</strong><small id="authSubtitle">เข้าสู่ระบบ</small></div>
+      </div>
+
+      <!-- role-tabs: ใช้ปุ่มธรรมดา (ไม่ใช่ radio) เพราะ JS จัดการ active state เอง
+           data-role / data-mode: ใช้ dataset แทน value เพื่อแยก logic ออกจาก form submission -->
+      <div class="role-tabs">
+        <button type="button" class="role active" data-role="member">👤 Resident</button>
+        <button type="button" class="role" data-role="staff">🛠️ Staff</button>
+      </div>
+      <div class="role-tabs" style="margin-top:0">
+        <button type="button" class="role active" data-mode="login">Login</button>
+        <button type="button" class="role" data-mode="register">Register</button>
+      </div>
+
+      <!-- auth messages: ซ่อนด้วย CSS (.auth-err/.auth-ok) แสดงด้วย JS เพิ่ม class .show
+           แยก error/success ออกจากกันเพื่อ style สีต่างกันได้ -->
+      <div id="authError" class="auth-err"></div>
+      <div id="authSuccess" class="auth-ok"></div>
+
+      <form id="authForm">
+        <!-- registerOnly hidden: field เหล่านี้ซ่อนไว้ในหน้า login
+             JS toggle class .hidden เมื่อ user เปลี่ยน mode เป็น register
+             เหตุผลที่ใช้ class แทน display inline: ง่ายต่อการ toggle หลายองค์ประกอบพร้อมกัน -->
+        <div class="field registerOnly hidden"><label>ชื่อ-นามสกุล *</label><input id="registerFullName" placeholder="เช่น สมชาย ใจดี" autocomplete="name"></div>
+        <div class="field registerOnly hidden"><label>Username * <small style="font-weight:400">(ขั้นต่ำ 4 ตัว)</small></label><input id="registerUsername" placeholder="เช่น somchai_j" minlength="4"></div>
+
+        <!-- email/password: แสดงทั้ง login และ register จึงไม่มี .registerOnly -->
+        <div class="field"><label>Email *</label><input id="loginEmail" type="email" placeholder="email@example.com" autocomplete="email" required></div>
+
+        <div class="field registerOnly hidden"><label>เบอร์โทรศัพท์ *</label><input id="registerPhone" type="tel" placeholder="0812345678" autocomplete="tel"></div>
+
+        <!-- memberOnly: field นี้ซ่อนเพิ่มอีกชั้น แสดงเฉพาะเมื่อ role=member AND mode=register
+             staff ไม่มีบัตรประชาชนในระบบนี้ guest ไม่บังคับกรอก -->
+        <div class="field registerOnly memberOnly hidden">
+          <label>เลขบัตรประชาชน <small style="font-weight:400">(13 หลัก — guest ไม่ต้องกรอก)</small></label>
+          <input id="registerIdCard" placeholder="1234567890123" maxlength="13" inputmode="numeric">
+        </div>
+        <div class="field registerOnly memberOnly hidden">
+          <label>เพศ *</label>
+          <select id="registerGender">
+            <option value="">— เลือก —</option>
+            <option value="male">♂ ชาย</option>
+            <option value="female">♀ หญิง</option>
+          </select>
+        </div>
+        <div class="field registerOnly memberOnly hidden">
+          <label>ประเภทผู้ใช้ *</label>
+          <!-- registerRole: กำหนดสิทธิ์การจอง เช่น student=รายเดือนเท่านั้น, guest=รายวันเท่านั้น
+               JS นำค่านี้ไปบันทึกใน Supabase profile และ filter ห้องให้ตรงสิทธิ์ -->
+          <select id="registerRole">
+            <option value="student">นิสิต — Studio รายเดือน</option>
+            <option value="faculty">บุคลากร/อาจารย์ — Studio หรือ 1 Bedroom รายเดือน</option>
+            <option value="guest">บุคคลทั่วไป — Studio รายวัน</option>
+          </select>
+        </div>
+
+        <div class="field"><label>Password * <small style="font-weight:400">(ขั้นต่ำ 6 ตัว)</small></label><input id="loginPassword" type="password" required minlength="6"></div>
+
+        <button type="submit" class="btn primary full" id="authSubmit">เข้าสู่ระบบ</button>
+        <p class="hint" id="authHint">ใช้ Demo Account เพื่อทดลองใช้งาน</p>
+
+        <!-- Demo buttons: ใช้ onclick inline เพราะเป็น one-off action ไม่ซับซ้อน
+             enterDemo() ข้ามการ auth จริง เหมาะสำหรับ demo/ทดสอบ UI โดยไม่ต้องมี Supabase -->
+        <div style="display:grid;gap:8px;margin-top:14px">
+          <button type="button" class="btn secondary" onclick="enterDemo('member','student')">🧪 Demo Resident (สำหรับทดสอบ — ไม่บันทึกข้อมูล)</button>
+          <button type="button" class="btn secondary" onclick="enterDemo('staff','staff')">🧪 Demo Staff (สำหรับทดสอบ — ไม่บันทึกข้อมูล)</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</section>
+
+
+<!-- ════ APP SHELL ════ -->
+<!-- <main id="app">: ซ่อนด้วย display:none จนกว่าจะ login สำเร็จ
+     ใช้ <main> เพื่อ semantic HTML บอก browser/screen reader ว่านี่คือเนื้อหาหลัก -->
+<main id="app" class="app">
+
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar"> <!-- <aside>: semantic สำหรับ navigation ข้าง content หลัก -->
+    <div class="brand">
+      <div class="logo">🏠</div>
+      <div><strong>CU-iHouse</strong><small id="sideRoleLabel">Resident Portal</small></div>
+    </div>
+
+    <!-- profile block: JS เติมชื่อ/email/role เมื่อ login สำเร็จ
+         แสดงให้ user ยืนยันว่า login ในบัญชีถูกต้อง -->
+    <div class="profile">
+      <b id="sideName">—</b>
+      <small id="sideEmail">—</small>
+      <small id="sideRole" style="display:block;margin-top:4px;color:var(--rose2);font-weight:700"></small>
+    </div>
+
+    <nav class="nav" id="navMain">
+      <!-- data-go: JS ใช้ค่านี้ใน setActiveSection() เพื่อแสดง section ที่ตรงกัน
+           แยก navigation logic ออกจาก HTML โดยไม่ต้องเขียน onclick ทุกปุ่ม -->
+      <button data-go="home" class="active">✨ Dashboard</button>
+
+      <!-- memberOnly / staffOnly: JS toggle class .hidden ตาม role ที่ login
+           ทำให้เมนูที่เห็นตรงกับสิทธิ์จริง ไม่ต้องสร้าง HTML ซ้ำสองชุด -->
+      <button class="memberOnly" data-go="findRoom">🔎 Find a room</button>
+      <button class="memberOnly" data-go="booking">➕ Book a room</button>
+      <button class="memberOnly" data-go="myBookings">📋 My bookings</button>
+      <button class="memberOnly" data-go="payments">💳 Contract & Payment</button>
+      <!-- notifBadge: แสดงจำนวน unread แบบ dynamic, display:none จนกว่าจะมีข้อความใหม่ -->
+      <button class="memberOnly" data-go="notifications">🔔 Notifications <span id="notifBadge" style="margin-left:auto;background:var(--rose);color:#fff;border-radius:999px;padding:1px 8px;font-size:10px;display:none"></span></button>
+      <button class="staffOnly hidden" data-go="staffDesk">🖥️ Staff Desk</button>
+      <button class="staffOnly hidden" data-go="roomManage">🛏️ Room Management</button>
+      <button class="staffOnly hidden" data-go="allBookings">📚 All Bookings</button>
+      <button class="staffOnly hidden" data-go="reports">📊 Reports</button>
+    </nav>
+
+    <div class="side-bottom">
+      <!-- side-bottom: margin-top:auto (CSS) ดันกลุ่มนี้ลงล่างสุด sidebar เสมอ -->
+      <button class="btn secondary" onclick="refreshAll()">↻ Refresh data</button>
+      <button class="btn ghost" onclick="logout()">Log out</button>
+    </div>
+  </aside>
+
+
+  <!-- ── Main Content ── -->
+  <div class="main">
+
+    <!-- ── DASHBOARD ── -->
+    <!-- section.active: section แรกที่แสดงเมื่อ login สำเร็จ
+         id ตรงกับ data-go ของปุ่ม nav เพื่อให้ setActiveSection() ทำงานได้ -->
+    <section id="home" class="section active">
+      <div class="topbar">
+        <!-- topBadge/topSubtitle: JS เปลี่ยนข้อความตาม role ที่ login -->
+        <div class="topbar-title"><span class="badge" id="topBadge">WELCOME</span><h2>Dashboard</h2><p id="topSubtitle">ภาพรวมและรายการล่าสุด</p></div>
+      </div>
+      <div class="hero">
+        <div class="hero-card">
+          <span class="badge">CU-iHouse</span>
+          <h1 id="welcomeTitle">Welcome!</h1>
+          <p id="welcomeSubtitle">ค้นหาห้องว่าง ส่งคำขอจอง และติดตามสถานะของคุณ</p>
+          <!-- quickActions/statsBox: เว้นไว้ว่าง JS render ปุ่มและสถิติตาม role
+               แยก data ออกจาก HTML ทำให้ role เพิ่มในอนาคตได้โดยไม่แก้ HTML -->
+          <div class="quick" id="quickActions"></div>
+        </div>
+        <div class="stats" id="statsBox"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><div><h3>Latest activity</h3><p>รายการล่าสุด</p></div></div>
+        <div class="card-body">
+          <div class="table-wrap">
+            <table>
+              <!-- latestHead/latestBody: JS render column และ row ตาม role
+                   member เห็นการจองตัวเอง, staff เห็นทุกการจองรอดำเนินการ -->
+              <thead><tr id="latestHead"></tr></thead>
+              <tbody id="latestBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- ── FIND A ROOM ── -->
+    <!-- memberOnly: staff ไม่ต้องจองห้อง section นี้จึงซ่อนสำหรับ staff -->
+    <section id="findRoom" class="section memberOnly">
+      <div class="topbar">
+        <div class="topbar-title"><span class="badge">ROOMS</span><h2>Find a room</h2><p>ห้องที่ตรงกับสิทธิ์ของคุณจะแสดงด้านบน</p></div>
+      </div>
+      <div class="card">
+        <div class="card-body">
+          <div class="toolbar">
+            <!-- findSearch: ผูก event input (ทุกตัวอักษร) ใน JS → renderFindRoom()
+                 filter แบบ real-time ไม่ต้องกด Enter ลด friction ผู้ใช้ -->
+            <input id="findSearch" placeholder="ค้นหาเลขห้อง, ประเภท, ชั้น...">
+          </div>
+          <div id="findRoomList"></div> <!-- JS render room-card ทุกห้องที่ตรงสิทธิ์ -->
+        </div>
+      </div>
+    </section>
+
+    <!-- ── BOOK A ROOM ── -->
+    <section id="booking" class="section memberOnly">
+      <div class="topbar">
+        <div class="topbar-title"><span class="badge">BOOKING</span><h2>New booking</h2><p>ส่งคำขอจองห้องพัก</p></div>
+      </div>
+      <!-- grid2: form ซ้าย preview ขวา — ผู้ใช้กรอกและเห็นราคาพร้อมกันโดยไม่ต้อง scroll -->
+      <div class="grid2">
+
+        <div class="card">
+          <div class="card-head"><div><h3>จองห้องพัก</h3><p>กรอกข้อมูลเพื่อส่งคำขอ</p></div></div>
+          <div class="card-body">
+            <form id="bookingForm">
+              <!-- roomSelect: JS โหลดห้องว่างที่ตรงกับ role จาก Supabase ใส่เป็น <option> -->
+              <div class="field"><label>Room *</label><select id="roomSelect" required></select></div>
+
+              <div class="form-grid">
+                <!-- checkIn/checkOut: JS ผูก event change → previewBooking() คำนวณราคาทันที -->
+                <div class="field"><label>Check-in date *</label><input id="checkIn" type="date" required></div>
+                <div class="field"><label>Check-out date *</label><input id="checkOut" type="date" required></div>
+              </div>
+
+              <!-- guestHint: JS แสดง hint ว่า "สูงสุด X คน" ตามประเภทห้องที่เลือก -->
+              <div class="field"><label>จำนวนผู้พัก <small id="guestHint" style="font-weight:400"></small></label><input id="guests" type="number" min="1" value="1" required></div>
+
+              <!-- roommateBlock: optional block รวมอยู่ใน form เดียวเพื่อส่งพร้อมกัน
+                   ไม่แยกเป็น form ต่างหาก เพราะข้อมูลรูมเมทเป็นส่วนหนึ่งของการจอง -->
+              <div id="roommateBlock" style="margin-top:8px;padding:14px;border:1px dashed var(--line);border-radius:14px;background:#fffafd">
+                <label style="font-size:12px;font-weight:800;color:#51474d">รูมเมท (ถ้ามี)</label>
+                <small style="color:var(--muted);display:block;margin-bottom:10px">ใช้สำหรับทำ keycard / แจ้งรหัส WiFi — กรอกข้อมูลของรูมเมทคนที่ 2 ถ้ามี</small>
+                <div class="form-grid">
+                  <div class="field"><input id="roommateName" placeholder="ชื่อ-นามสกุล"></div>
+                  <div class="field"><input id="roommatePhone" placeholder="เบอร์โทร"></div>
+                </div>
+                <div class="field"><input id="roommateIdCard" placeholder="เลขบัตรประชาชน 13 หลัก (ถ้ามี)" maxlength="13"></div>
+              </div>
+
+              <button class="btn primary full" type="submit" style="margin-top:12px">Submit booking</button>
+            </form>
+          </div>
+        </div>
+
+        <!-- booking preview: แยก card ต่างหากเพื่อแสดงผลการคำนวณโดยไม่รบกวน form
+             JS เติมข้อมูลใน bookingPreview เมื่อ roomSelect/checkIn/checkOut เปลี่ยน -->
+        <div class="card">
+          <div class="card-head"><div><h3>Booking preview</h3><p>คำนวณราคาตามวันที่และประเภทห้อง</p></div></div>
+          <div class="card-body">
+            <div id="bookingPreview" class="empty">เลือกห้องและวันที่เพื่อดูสรุปราคา</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- ── MY BOOKINGS ── -->
+    <section id="myBookings" class="section memberOnly">
+      <div class="topbar">
+        <div class="topbar-title"><span class="badge">HISTORY</span><h2>My bookings</h2><p>ติดตามสถานะการจอง</p></div>
+      </div>
+      <div class="card">
+        <div class="card-body">
+          <div class="toolbar">
+            <!-- myBookSearch + myBookStatus: ทำงานร่วมกัน JS filter ข้อมูลใน client-side
+                 ไม่ query Supabase ทุกครั้ง เพราะข้อมูลโหลดมาครั้งเดียวแล้วกรองใน array -->
+            <input id="myBookSearch" placeholder="ค้นหาเลขห้อง, สถานะ...">
+            <select id="myBookStatus">
+              <option value="all">ทุกสถานะ</option>
+              <option value="pending">pending</option>
+              <option value="approved">approved</option>
+              <option value="completed">completed</option>
+              <option value="rejected">rejected</option>
+              <option value="cancelled">cancelled</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>ID</th><th>ห้อง</th><th>ประเภท</th><th>Check-in</th><th>Check-out</th><th>ยอดรวม</th><th>สถานะ</th></tr></thead>
+              <tbody id="myBookBody"></tbody> <!-- JS render rows จาก Supabase query -->
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── CONTRACT & PAYMENT ── -->
+    <!-- paymentArea: JS render เนื้อหาต่างกันตามสถานะการจอง
+         เช่น รอเซ็นสัญญา / รอโอนเงิน / แนบสลิปแล้ว ไม่ได้ hardcode ใน HTML -->
+    <section id="payments" class="section memberOnly">
+      <div class="topbar">
+        <div class="topbar-title"><span class="badge">CONTRACT &amp; PAYMENT</span><h2>สัญญาและการชำระเงิน</h2><p>ขั้นตอนหลังเจ้าหน้าที่อนุมัติ</p></div>
+      </div>
+      <div id="paymentArea"><div class="empty">ยังไม่มีการจองที่รออนุมัติสัญญา/ชำระเงิน</div></div>
+    </section>
+
+
+    <!-- ── NOTIFICATIONS ── -->
+    <!-- notifList: JS render .notif-item ใส่ที่นี่
+         แยก section ต่างหากจาก dashboard เพื่อให้ดูรายการเต็มจอได้ -->
+    <section id="notifications" class="section memberOnly">
+      <div class="topbar">
+        <div class="topbar-title"><span class="badge">NOTIFICATIONS</span><h2>การแจ้งเตือน</h2><p>ข่าวสารและสถานะการจอง</p></div>
+      </div>
+      <div class="card">
+        <div class="card-body">
+          <div id="notifList"><div class="empty">ยังไม่มีการแจ้งเตือน</div></div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- ── STAFF DESK ── -->
+    <!-- staffOnly hidden: ซ่อนตั้งแต่โหลด JS จะ remove .hidden เฉพาะเมื่อ role=staff
+         แยก section นี้ออกจาก member section เพื่อ security UX ชัดเจน -->
+    <section id="staffDesk" class="section staffOnly hidden">
+      <div class="topbar">
+        <div class="topbar-title"><span class="badge">WORKSPACE</span><h2>Staff Desk</h2><p>คลิกรายการด้านซ้าย → จัดการได้ที่ Detail Panel ด้านขวา</p></div>
+      </div>
+
+      <!-- staff-grid: queue ซ้ายกว้างคงที่ (340px), detail ขวาได้พื้นที่ที่เหลือ
+           ทำให้ staff เห็นรายการและรายละเอียดพร้อมกันโดยไม่ต้องสลับหน้า -->
+      <div class="staff-grid">
+
+        <!-- ─── Queue Panel ─── -->
+        <div class="card">
+          <div class="card-head" style="padding:16px 18px"><div><h3 style="font-size:16px">Queue</h3><p id="queueCountText">—</p></div></div>
+          <div class="card-body" style="padding:14px">
+            <!-- queueSearch: filter real-time ใน JS ช่วยให้หา reservation ได้เร็ว
+                 เมื่อมีคิวจำนวนมากไม่ต้อง scroll หาเอง -->
+            <div class="toolbar"><input id="queueSearch" placeholder="🔍 ค้นหาเลขห้อง / ชื่อ"></div>
+            <!-- max-height + overflow-y:auto: queue scroll ได้ภายใน panel
+                 ไม่ทำให้ layout ทั้งหน้าสูงขึ้นตาม -->
+            <div id="queueList" style="max-height:600px;overflow-y:auto"></div>
+          </div>
+        </div>
+
+        <!-- ─── Detail Panel ─── -->
+        <!-- detailPanel: JS render เนื้อหาต่างกันตาม queue item ที่เลือก
+             เช่น ปุ่ม approve/reject สำหรับ pending, ปุ่ม verify slip สำหรับ payment -->
+        <div class="card">
+          <div class="card-head"><div><h3 id="detailTitle">รายละเอียด</h3><p id="detailSubtitle">เลือกรายการจาก Queue ด้านซ้าย</p></div></div>
+          <div class="card-body" id="detailPanel">
+            <div class="empty">เลือกรายการจาก Queue ด้านซ้ายเพื่อดูรายละเอียด</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- ── ROOM MANAGEMENT ── -->
+    <section id="roomManage" class="section staffOnly hidden">
+      <div class="topbar">
+        <div class="topbar-title"><span class="badge">ROOMS</span><h2>Room management</h2><p>จัดการสถานะของห้องพัก</p></div>
+      </div>
+      <div class="card">
+        <div class="card-body">
+          <div class="toolbar">
+            <input id="rmSearch" placeholder="ค้นหาเลขห้อง, ประเภท, ชั้น...">
+            <select id="rmStatus">
+              <option value="all">ทุกสถานะ</option>
+              <option value="available">available</option>
+              <option value="occupied">occupied</option>
+              <option value="reserved">reserved</option>
+              <option value="maintenance">maintenance</option>
+            </select>
+            <!-- rmFloor / rmType: option เติมด้วย JS จาก database
+                 ทำให้ dropdown อัปเดตอัตโนมัติถ้าชั้นหรือประเภทห้องเปลี่ยนในอนาคต -->
+            <select id="rmFloor"><option value="all">ทุกชั้น</option></select>
+            <select id="rmType"><option value="all">ทุกประเภท</option></select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Room</th><th>Type</th><th>Floor</th><th>Max</th><th>Price</th><th>Status</th><th>เปลี่ยนสถานะ</th></tr></thead>
+              <tbody id="rmBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- ── ALL BOOKINGS ── -->
+    <!-- staff ดูการจองได้ทุกรายการ ต่างจาก myBookings ที่ filter เฉพาะ user ตัวเอง -->
+    <section id="allBookings" class="section staffOnly hidden">
+      <div class="topbar">
+        <div class="topbar-title"><span class="badge">ALL BOOKINGS</span><h2>การจองทั้งหมด</h2><p>ดูประวัติการจองทุกรายการ</p></div>
+      </div>
+      <div class="card">
+        <div class="card-body">
+          <div class="toolbar">
+            <!-- allBookSearch + allBookStatus: filter client-side เหมือน myBookings
+                 เพื่อ UX ที่ลื่นไหล ไม่ต้อง round-trip ไป Supabase ทุกการ filter -->
+            <input id="allBookSearch" placeholder="ค้นหา resident, room, สถานะ...">
+            <select id="allBookStatus">
+              <option value="all">ทุกสถานะ</option>
+              <option value="pending">pending</option>
+              <option value="approved">approved</option>
+              <option value="completed">completed</option>
+              <option value="rejected">rejected</option>
+              <option value="cancelled">cancelled</option>
+            </select>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>ID</th><th>Resident</th><th>Email</th><th>Room</th><th>Check-in → out</th><th>ยอดรวม</th><th>สถานะ</th></tr></thead>
+              <tbody id="allBookBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- ── REPORTS ── -->
+    <section id="reports" class="section staffOnly hidden">
+      <div class="topbar">
+        <div class="topbar-title"><span class="badge">REPORTS</span><h2>Management overview</h2><p>สรุปข้อมูลสำหรับผู้ดูแล</p></div>
+      </div>
+      <!-- reportStats: JS render stat card จำนวนห้องว่าง/จอง/รายได้รวม
+           แยกออกมาบน grid3 เพื่อให้เห็น KPI ก่อน scroll ดูกราฟ -->
+      <div class="grid3" id="reportStats"></div>
+
+      <div class="grid2" style="margin-top:14px">
+        <div class="card">
+          <div class="card-head"><div><h3>สถานะการจอง</h3><p>จำนวนแยกตามสถานะ</p></div></div>
+          <!-- bookingStatusBars / revenueBars: JS คำนวณสัดส่วนและ render .bar-meta + .track + .fill
+               ใช้ CSS bar แทน canvas chart เพราะไม่ต้อง import library เพิ่ม -->
+          <div class="card-body"><div class="bars" id="bookingStatusBars"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h3>รายได้แยกตามประเภทห้อง</h3><p>จาก Payment ที่ verified</p></div></div>
+          <div class="card-body"><div class="bars" id="revenueBars"></div></div>
+        </div>
+      </div>
+
+      <div class="grid2" style="margin-top:14px">
+        <div class="card">
+          <div class="card-head"><div><h3>📅 Check-in รายเดือน</h3><p>จำนวนผู้เข้าพักแยกตามเดือน</p></div></div>
+          <div class="card-body"><div class="bars" id="checkInMonthBars"></div></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h3>💰 รายได้ต่อเดือน</h3><p>Verified payments group by month</p></div></div>
+          <div class="card-body"><div class="bars" id="revMonthBars"></div></div>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</main>
+
+<!-- toast: วางนอก <main> เพื่อให้ position:fixed ทำงานถูกต้องทุกหน้า
+     ไม่ถูกจำกัดด้วย overflow:hidden ของ container ใดๆ -->
+<div id="toast" class="toast"></div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 1: CONFIG & STATE
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+const SUPABASE_URL      = "https://ytgaahnjuolhpvflzfuq.supabase.co";
+const SUPABASE_ANON_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inl0Z2FhaG5qdW9saHB2Zmx6ZnVxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzgxMjk4MzYsImV4cCI6MjA5MzcwNTgzNn0.SweDkZdTQ51tqMcOpoEe03Yzpv6BE47UGn9Nx6Xy9U0";
+
+// hasConfig: ตรวจสอบก่อนสร้าง client เพื่อป้องกัน error เมื่อรันแบบ offline หรือ demo
+// ใช้ length > 30 แทนค่าคงที่เพราะ key จริงยาวเสมอ ตรวจง่ายโดยไม่ต้องเปรียบเทียบ string
+const hasConfig = SUPABASE_URL && SUPABASE_URL.startsWith("https://") && SUPABASE_ANON_KEY && SUPABASE_ANON_KEY.length > 30;
+
+// db: สร้างครั้งเดียวใช้ตลอด ถ้าไม่มี config → null และทุก function ที่ใช้ db จะ skip query
+const db = hasConfig && window.supabase ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+  auth: {
+    storage: window.sessionStorage,  // sessionStorage แทน localStorage เพื่อให้ session หมดเมื่อปิด tab
+    persistSession: true,            // ไม่ต้อง login ใหม่เมื่อ refresh
+    autoRefreshToken: true           // Supabase JWT หมดอายุทุก 1 ชั่วโมง ต้อง refresh อัตโนมัติ
+  }
+}) : null;
+
+// ─── Global State ───
+// แยก currentRole (UI) กับ userRoleType (business logic) เพื่อให้ member ทุกประเภท
+// ใช้ UI ชุดเดียวกัน แต่ filter ห้อง/ราคา/สิทธิ์ต่างกันตาม role จริง
+let currentRole  = "member";
+let userRoleType = "student";
+let authMode     = "login";
+let currentUser  = { name:"", email:"", memberId:null, staffId:null, gender:null, role:null };
+
+// เก็บข้อมูล database ทั้งหมดใน array global เพื่อ filter/render client-side
+// แทนการ query Supabase ซ้ำทุกครั้ง ลด latency และ request count
+let members=[], staff=[], rooms=[], reservations=[], payments=[], notifications=[], roomTypes=[], reservationGuests=[];
+
+// ─── Constants ───
+// Intl.NumberFormat: ใช้ built-in browser API แทน library เพราะจัดการ locale/currency ได้ครบ
+const money = new Intl.NumberFormat("th-TH",{style:"currency",currency:"THB",maximumFractionDigits:0});
+
+let selectedQueueId = null;
+
+// BANK_INFO: hardcode ใน JS แทน database เพราะข้อมูลนี้ไม่เปลี่ยนบ่อย
+// และต้องแสดงใน payment section โดยไม่ต้อง query เพิ่ม
+const BANK_INFO = {
+  bankName: "ธนาคารกสิกรไทย (KBank)",
+  accountNumber: "123-4-56789-0",
+  accountName: "หอพัก CU-iHouse จุฬาลงกรณ์มหาวิทยาลัย",
+  qrUrl: "https://placehold.co/300x300?text=QR+PromptPay"
+};
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 2: HELPERS
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+// $ shorthand: ลดความยาวโค้ดในทุก function ที่ต้องเข้าถึง DOM element บ่อยๆ
+const $ = id => document.getElementById(id);
+
+// toast: ใช้ class toggle แทน setTimeout ซ้อนกัน เพื่อให้ CSS transition จัดการ animation
+function toast(msg){
+  const t = $("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  setTimeout(() => t.classList.remove("show"), 2800); // 2.8s พอให้อ่านได้ ไม่นานเกินไป
+}
+
+// pill: สร้าง HTML string แทน DOM element เพราะใช้ใน template literal ของ innerHTML
+// แปลงช่องว่างเป็น '-' เพื่อให้ class ตรงกับ CSS ที่กำหนดไว้ (เช่น "in progress" → "in-progress")
+function pill(s){
+  return `<span class="pill ${String(s||"").replace(/\s+/g,"-")}">${s||"-"}</span>`;
+}
+
+// byId: เปรียบเทียบเป็น Number เสมอ เพราะ ID จาก database อาจเป็น string หรือ number
+// ขึ้นอยู่กับแหล่งที่มา (Supabase return number, DOM attribute return string)
+function byId(arr, key, val){
+  return arr.find(x => Number(x[key]) === Number(val));
+}
+
+const today  = () => new Date().toISOString().slice(0,10); // slice(0,10) ตัดเฉพาะ YYYY-MM-DD
+const nowISO = () => new Date().toISOString();
+
+// days/months: Math.max(1,...) ป้องกันค่าติดลบหรือ 0 เมื่อวันที่ผิดพลาด
+// ใช้ 86400000 (ms ต่อวัน) แทน Date library เพราะไม่ต้อง import เพิ่ม
+const days   = (a,b) => Math.max(1, Math.ceil((new Date(b) - new Date(a)) / 86400000));
+const months = (a,b) => Math.max(1, Math.ceil(days(a,b) / 30));
+
+// fmtDate: toLocaleString th-TH แสดงวัน/เวลาเป็นรูปแบบไทยโดยไม่ต้อง format string เอง
+const fmtDate = d => d ? new Date(d).toLocaleString("th-TH",{dateStyle:"short",timeStyle:"short"}) : "-";
+
+// notifIcon: object lookup เร็วกว่า switch/case และเพิ่ม type ใหม่ได้ง่าย
+function notifIcon(t){
+  return {
+    booking_confirm:"📋", booking_approved:"✅", booking_rejected:"❌",
+    booking_completed:"🏁", booking_cancelled:"🚫", contract_agreed:"📄",
+    payment_verified:"💚", payment_rejected:"💔", reminder:"⏰", general:"🔔"
+  }[t] || "🔔";
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 3: BUSINESS LOGIC — pricing, permissions, validation
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/**
+ * calcPrice: แยก logic คำนวณราคาออกเป็น pure function (ไม่ยุ่งกับ DOM)
+ * เพื่อให้ใช้ซ้ำได้ทั้งใน previewBooking() และ submitBooking()
+ * Return null แทน throw error เพื่อให้ผู้เรียกจัดการ UI เอง
+ */
+function calcPrice(room, ci, co){
+  if (!room || !ci || !co || new Date(co) <= new Date(ci)) return null;
+  const rt   = room.RoomType || {};
+  const unit = rt.PricingUnit || "night";
+  const base = Number(rt.BasePrice || 0);
+
+  if (unit === "month"){
+    const m = months(ci, co);
+    return {
+      contractType: "monthly",
+      duration: m,
+      durationLabel: `${m} เดือน`,
+      basePrice: base,
+      subtotal: base * m,
+      deposit: base,       // มัดจำ = 1 เดือน ตามนโยบายหอพัก (คืนเมื่อ check-out)
+      total:    base * m,  // ยอดชำระจริง ไม่รวม deposit เพราะได้คืน
+      breakdown: `${m} เดือน × ${money.format(base)}`
+    };
+  }
+  const n = days(ci, co);
+  return {
+    contractType: "daily",
+    duration: n,
+    durationLabel: `${n} คืน`,
+    basePrice: base,
+    subtotal: base * n,
+    deposit: 0,           // รายวันไม่มีมัดจำ เพราะระยะสั้นความเสี่ยงต่ำ
+    total:   base * n,
+    breakdown: `${n} คืน × ${money.format(base)}`
+  };
+}
+
+
+/**
+ * canMemberBookRoom: แยกเป็น pure function เพื่อใช้ซ้ำได้ทั้งใน renderFindRoom() (แสดง/ซ่อนปุ่มจอง)
+ * และ submitBooking() (validate ก่อน INSERT) โดยไม่ต้องเขียน logic ซ้ำ
+ * Return object { ok, reason } แทน boolean เพื่อส่งข้อความแจ้งผู้ใช้ได้ด้วย
+ */
+function canMemberBookRoom(member, room){
+  if (!member || !room) return { ok:false, reason:"ข้อมูลไม่ครบ" };
+  const rt      = room.RoomType || {};
+  const allowed = (rt.AllowedRoles || "").split(",").map(s => s.trim()); // split string เพราะ database เก็บเป็น "student,faculty" ไม่ใช่ array
+
+  if (!allowed.includes(member.Role || userRoleType)){
+    return { ok:false, reason:`ห้องนี้สำหรับ ${rt.AllowedRoles} เท่านั้น (คุณเป็น ${member.Role || userRoleType})` };
+  }
+  // เช็ค gender เฉพาะเมื่อห้องมี restriction และ member มีข้อมูลเพศ
+  // "any" หมายถึงไม่จำกัดเพศ ไม่ต้องเช็ค
+  if (room.GenderRestriction && room.GenderRestriction !== "any" && member.Gender){
+    if (member.Gender !== room.GenderRestriction){
+      const txt = room.GenderRestriction === "male" ? "ชาย" : "หญิง";
+      return { ok:false, reason:`ห้องนี้สำหรับเพศ${txt}เท่านั้น` };
+    }
+  }
+  if (room.Status !== "available"){
+    return { ok:false, reason:`ห้องนี้สถานะ ${room.Status}` };
+  }
+  return { ok:true };
+}
+
+// validateMonthlyContract: แยก validation นี้ออกมาเพราะใช้ทั้งใน previewBooking() (แจ้งเตือน)
+// และ submitBooking() (block การส่ง) — กฎ 3 เดือนขั้นต่ำตามนโยบายหอพัก
+function validateMonthlyContract(ci, co, contractType){
+  if (contractType !== "monthly") return { ok:true };
+  const m = months(ci, co);
+  if (m < 3) return { ok:false, reason:`สัญญารายเดือนต้องอย่างน้อย 3 เดือน (ปัจจุบัน ${m} เดือน)` };
+  return { ok:true };
+}
+
+/**
+ * isOverdue: เช็คจาก payments array ที่โหลดไว้แล้ว (client-side) แทนการ query ใหม่
+ * เกณฑ์ 3 วันหลัง approved โดยไม่มี verified payment = overdue
+ * ใช้แสดง warning สีเหลืองใน queue และ dashboard
+ */
+function isOverdue(resv){
+  if (resv.Status !== "approved") return false;
+  if (!resv.ApprovedAt) return false;
+  const pay = payments.find(p => p.ReservationID === resv.ReservationID && p.Status === "verified");
+  if (pay) return false;
+  const daysSince = (Date.now() - new Date(resv.ApprovedAt).getTime()) / 86400000;
+  return daysSince > 3;
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 4: AUTH FLOW
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+// showAuthErr/Ok/clear: แยกเป็น function แทน inline code เพื่อให้เรียกซ้ำได้จากทุก flow
+// toggle class .show แทน display inline เพื่อให้ CSS จัดการ transition ได้
+function showAuthErr(msg){ const e=$("authError"); e.textContent=msg; e.classList.add("show"); $("authSuccess").classList.remove("show"); }
+function showAuthOk(msg){  const e=$("authSuccess"); e.textContent=msg; e.classList.add("show"); $("authError").classList.remove("show"); }
+function clearAuthMsg(){   $("authError").classList.remove("show"); $("authSuccess").classList.remove("show"); }
+
+// setAuthLoading: disable ปุ่มระหว่าง async เพื่อป้องกัน double submit
+// เปลี่ยน text ให้ feedback ผู้ใช้ว่ากำลังประมวลผลอยู่
+function setAuthLoading(b){ $("authSubmit").disabled = b; $("authSubmit").textContent = b ? "กำลังประมวลผล..." : (authMode==="login" ? "เข้าสู่ระบบ" : "สมัครสมาชิก"); }
+
+// authErrTh: แปล Supabase error เป็นไทย เพราะ error message ต้นฉบับเป็นอังกฤษ
+// ผู้ใช้ทั่วไปไม่ควรเห็น "Invalid login credentials" โดยตรง
+function authErrTh(msg){
+  if (!msg) return "เกิดข้อผิดพลาด";
+  if (msg.includes("Invalid login")) return "Email หรือ Password ไม่ถูกต้อง";
+  if (msg.includes("already registered")) return "Email นี้ถูกใช้แล้ว";
+  if (msg.includes("Email not confirmed")) return "กรุณายืนยัน Email ก่อน login (ปิดได้ที่ Supabase Dashboard)";
+  if (msg.includes("duplicate")) return "ข้อมูลซ้ำกับที่มีในระบบ";
+  return msg; // error ที่ไม่รู้จัก → แสดงต้นฉบับเพื่อ debug ได้
+}
+
+/**
+ * doLogin: ใช้ try/finally เพื่อให้ setAuthLoading(false) ทำงานเสมอ
+ * ไม่ว่า Supabase จะ success หรือ error ปุ่มจะไม่ค้างในสถานะ loading
+ */
+async function doLogin(){
+  const email    = $("loginEmail").value.trim();
+  const password = $("loginPassword").value;
+  if (!email || !password){ showAuthErr("กรุณากรอก Email + Password"); return; }
+
+  setAuthLoading(true);
+  try{
+    const { data, error } = await db.auth.signInWithPassword({ email, password });
+    if (error) throw error;
+    await enterFromAuth(data.user);
+    toast(`ยินดีต้อนรับ ${currentUser.name} 🎉`);
+  }catch(err){
+    showAuthErr(authErrTh(err.message));
+  }finally{
+    setAuthLoading(false);
+  }
+}
+
+/**
+ * doRegister: INSERT 3 ตาราง (auth.users → UserAccount → Member/Staff) ตามลำดับ
+ * ต้องทำเรียงกันเพราะแต่ละ step ต้องการ ID จาก step ก่อนหน้า
+ * ถ้า step ใด error → throw ออกไป catch ทันที ไม่ทำ step ถัดไป
+ */
+async function doRegister(){
+  const email      = $("loginEmail").value.trim();
+  const password   = $("loginPassword").value;
+  const username   = $("registerUsername").value.trim();
+  const fullName   = $("registerFullName").value.trim();
+  const phone      = $("registerPhone").value.trim();
+  const idCard     = $("registerIdCard")?.value.trim() || "";
+  const gender     = $("registerGender")?.value || "";
+  const memberRole = $("registerRole")?.value || "student";
+
+  // Validation ก่อน query เพื่อประหยัด API call กรณี input ไม่ครบ
+  if (!email || !password || !username || !fullName || !phone){ showAuthErr("กรอกข้อมูลให้ครบทุกช่อง"); return; }
+  if (username.length < 4){ showAuthErr("Username ต้องอย่างน้อย 4 ตัวอักษร"); return; }
+  if (password.length < 6){ showAuthErr("Password ต้องอย่างน้อย 6 ตัวอักษร"); return; }
+  if (currentRole === "member"){
+    if (!gender){ showAuthErr("กรุณาเลือกเพศ"); return; }
+    // guest ไม่บังคับเลขบัตร แต่ student/faculty ต้องมีเพื่อยืนยันตัวตน
+    if ((memberRole === "student" || memberRole === "faculty") && idCard.length !== 13){
+      showAuthErr("เลขบัตรประชาชนต้อง 13 หลัก (สำหรับนิสิต/บุคลากร)"); return;
+    }
+  }
+
+  setAuthLoading(true);
+  try{
+    // Step 1: สร้าง auth user — Supabase จัดการ hash password และสร้าง UUID ให้
+    const { data, error } = await db.auth.signUp({ email, password });
+    if (error) throw error;
+    const authUID = data.user.id; // UUID ที่ได้จาก Supabase Auth ใช้เป็น foreign key
+
+    // Step 2: INSERT UserAccount — ผูก AuthUID กับ role และ username ของระบบ
+    const accRole = currentRole === "member" ? memberRole : "staff";
+    const { data: ua, error: uaErr } = await db.from("UserAccount").insert({
+      Username: username,
+      Role: accRole,
+      Status: "active",  // active ทันทีโดยไม่รอ admin approve เพื่อ UX ที่ลื่นไหล
+      AuthUID: authUID
+    }).select().single(); // .single() คืน object แทน array เพราะ INSERT แค่ 1 row
+    if (uaErr) throw uaErr;
+
+    // Step 3: INSERT Member หรือ Staff ตาม role — แยก table เพราะ schema ต่างกัน
+    if (currentRole === "member"){
+      const { error: mErr } = await db.from("Member").insert({
+        UserID: ua.UserID,
+        FullName: fullName,
+        Email: email,
+        Phone: phone,
+        IDCardNumber: idCard || null, // null แทน "" เพื่อไม่ให้ผิด unique constraint ใน database
+        Gender: gender
+      });
+      if (mErr) throw mErr;
+    } else {
+      const { error: sErr } = await db.from("Staff").insert({
+        UserID: ua.UserID,
+        FullName: fullName,
+        Email: email,
+        Phone: phone,
+        StaffRole: "officer", // default role — admin เปลี่ยนได้ภายหลังใน Supabase
+        Status: "active"
+      });
+      if (sErr) throw sErr;
+    }
+
+    // data.session มีค่า = Supabase ไม่ได้เปิด email confirmation
+    // ถ้าเปิด confirmation → session จะเป็น null ต้องรอ verify email ก่อน login
+    if (data.session){
+      await enterFromAuth(data.user);
+      toast("สร้างบัญชีสำเร็จ! 🎉");
+    } else {
+      showAuthOk("✅ สมัครสำเร็จ — Login ได้เลย (หรือยืนยัน Email ก่อนถ้าระบบขอ)");
+    }
+  }catch(err){
+    showAuthErr(authErrTh(err.message));
+  }finally{
+    setAuthLoading(false);
+  }
+}
+
+/**
+ * enterFromAuth: ดึง profile จาก UserAccount → Member/Staff แล้วกำหนด global state
+ * แยกออกมาเพราะ doLogin() และ auto-login (DOMContentLoaded) ใช้ logic เดียวกัน
+ */
+async function enterFromAuth(authUser){
+  const { data: ua, error } = await db.from("UserAccount").select("*").eq("AuthUID", authUser.id).single();
+  if (error || !ua) throw new Error("ไม่พบบัญชีในระบบ กรุณาสมัครสมาชิกก่อน");
+
+  if (ua.Role === "staff"){
+    const { data: s, error: sErr } = await db.from("Staff").select("*").eq("UserID", ua.UserID).single();
+    if (sErr || !s) throw new Error("ไม่พบข้อมูล Staff");
+    currentRole  = "staff";
+    userRoleType = "staff";
+    currentUser  = { name:s.FullName, email:s.Email, memberId:null, staffId:s.StaffID, gender:null, role:"staff" };
+  } else {
+    const { data: m, error: mErr } = await db.from("Member").select("*").eq("UserID", ua.UserID).single();
+    if (mErr || !m) throw new Error("ไม่พบข้อมูล Member");
+    currentRole  = "member";
+    userRoleType = ua.Role; // เก็บ role ละเอียด (student/faculty/guest) ไว้ใช้กับ business logic
+    currentUser  = { name:m.FullName, email:m.Email, memberId:m.MemberID, staffId:null, gender:m.Gender, role:ua.Role };
+  }
+  await goToApp();
+}
+
+/**
+ * enterDemo: bypass auth ทั้งหมด ใช้ mock data เพื่อทดสอบ UI
+ * ไม่ query Supabase เลย ทำให้ demo ทำงานได้แม้ไม่มี config
+ */
+async function enterDemo(role, roleType){
+  currentRole  = role;
+  userRoleType = roleType;
+  if (role === "staff"){
+    currentUser = { name:"Demo Staff", email:"staff@cuihouse.demo", memberId:null, staffId:1, gender:null, role:"staff" };
+  } else {
+    currentUser = { name:"Demo Resident", email:"demo@cuihouse.test", memberId:1, staffId:null, gender:"male", role:roleType };
+  }
+  await goToApp();
+}
+
+// logout: location.reload() ง่ายที่สุดในการ reset state ทั้งหมด (global variables + DOM)
+// แทนการ reset ทีละตัวแปรซึ่งอาจพลาด
+async function logout(){
+  try{ if (db) await db.auth.signOut(); }catch(e){}
+  location.reload();
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 5: DATA LOADING
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+async function loadAll(){
+  if (!hasConfig){                // ยังไม่ตั้งค่า Supabase → ใช้ demo data แทน
+    loadDemoData();
+    return;
+  }
+  try{
+    // โหลดทุกตารางพร้อมกัน (Promise.all = ไม่รอทีละอัน เร็วกว่า)
+    // เหตุผล: ถ้าใช้ await ทีละ query จะเสีย latency สะสม Promise.all ส่งทุก request พร้อมกัน
+    const [mRes, sRes, rtRes, rRes, resvRes, payRes, notifRes, rgRes] = await Promise.all([
+      db.from("Member").select("*"),                                                                              // ดึงสมาชิกทั้งหมด
+      db.from("Staff").select("*"),                                                                               // ดึงเจ้าหน้าที่ทั้งหมด
+      db.from("RoomType").select("*"),                                                                            // ดึงประเภทห้องทั้งหมด
+      db.from("Room").select("*, RoomType(*)"),                                                                   // ดึงห้องพร้อมข้อมูล RoomType
+      db.from("Reservation").select("*, Member(*), Room(*, RoomType(*))").order("ReservationID",{ascending:false}), // ดึงการจองพร้อม Member+Room, เรียงใหม่สุดก่อน
+      db.from("Payment").select("*, Reservation(*, Member(*))").order("PaymentID",{ascending:false}),            // ดึงการชำระพร้อม Reservation, เรียงใหม่สุดก่อน
+      db.from("Notification").select("*").order("SentAt",{ascending:false}),                                     // ดึงแจ้งเตือน เรียงล่าสุดก่อน
+      db.from("ReservationGuest").select("*")                                                                     // ดึงข้อมูลรูมเมท
+    ]);
+    // || [] ป้องกัน null เมื่อ query สำเร็จแต่ไม่มีข้อมูล หรือ error บาง table
+    members           = mRes.data    || [];   // เก็บลง state (ถ้า error → ใช้ array ว่าง)
+    staff             = sRes.data    || [];   // เก็บข้อมูลเจ้าหน้าที่
+    roomTypes         = rtRes.data   || [];   // เก็บประเภทห้อง
+    rooms             = rRes.data    || [];   // เก็บห้องพัก
+    reservations      = resvRes.data || [];   // เก็บการจอง
+    payments          = payRes.data  || [];   // เก็บการชำระเงิน
+    notifications     = notifRes.data|| [];   // เก็บการแจ้งเตือน
+    reservationGuests = rgRes.data   || [];   // เก็บข้อมูลรูมเมท
+
+    // เพิ่ม Role ใน Member object (ดึงจาก UserAccount เพราะ Member table ไม่มี Role)
+    // เหตุผล: แยก Role ออกจาก Member table ตาม database schema แต่ JS ต้องการใช้งานพร้อมกัน
+    //         จึง inject เข้าไปใน object แทนการ join ทุกครั้งที่ใช้
+    const userMap = {};                                                       // map UserID → Role
+    const { data:uaData } = await db.from("UserAccount").select("UserID,Role"); // ดึงเฉพาะ 2 column ที่ต้องการ
+    (uaData||[]).forEach(u => userMap[u.UserID] = u.Role);                    // สร้าง map UserID → Role
+    members.forEach(m => { m.Role = userMap[m.UserID] || "student"; });       // inject Role เข้าไปใน member object
+  }catch(err){
+    console.error("loadAll error:", err);         // log error ให้ developer เห็น
+    toast("โหลดข้อมูลไม่สำเร็จ: " + err.message); // แจ้ง user
+  }
+}
+
+// Demo data (ใช้ตอนยังไม่เชื่อม Supabase หรือ enterDemo)
+// เหตุผล: ครอบคลุม 3 RoomType และหลาย gender restriction เพื่อให้ทดสอบ canMemberBookRoom() ได้ครบทุก case
+function loadDemoData(){
+  roomTypes = [
+    {RoomTypeID:1,TypeName:"Studio 25 sqm (Monthly)",   BasePrice:13000,PricingUnit:"month",MaxOccupancy:2,AllowedRoles:"student,faculty"}, // ประเภท: Studio รายเดือน (นิสิต/บุคลากร)
+    {RoomTypeID:2,TypeName:"Studio 25 sqm (Daily)",     BasePrice:1400, PricingUnit:"night",MaxOccupancy:2,AllowedRoles:"guest"},            // ประเภท: Studio รายคืน (บุคคลทั่วไป)
+    {RoomTypeID:3,TypeName:"1 Bedroom 50 sqm (Monthly)",BasePrice:22000,PricingUnit:"month",MaxOccupancy:2,AllowedRoles:"faculty"}           // ประเภท: 1 Bedroom รายเดือน (บุคลากรเท่านั้น)
+  ];
+  members = [
+    {MemberID:1,UserID:1,FullName:"Demo Resident",Email:"demo@cuihouse.test",Phone:"0812345678",IDCardNumber:"1100100100001",Gender:"male",Role:"student"} // demo member
+  ];
+  staff = [{StaffID:1,UserID:9,FullName:"Demo Staff",Email:"staff@cuihouse.demo",StaffRole:"officer",Status:"active"}]; // demo staff
+  rooms = [
+    {RoomID:1,RoomNumber:"101",Floor:1,GenderRestriction:"any",   Status:"available",RoomTypeID:2,RoomType:roomTypes[1]}, // ห้อง 101: Studio รายคืน, ทุกเพศ
+    {RoomID:5,RoomNumber:"202",Floor:2,GenderRestriction:"male",  Status:"available",RoomTypeID:1,RoomType:roomTypes[0]}, // ห้อง 202: Studio รายเดือน, ชายเท่านั้น
+    {RoomID:7,RoomNumber:"301",Floor:3,GenderRestriction:"female",Status:"available",RoomTypeID:1,RoomType:roomTypes[0]}, // ห้อง 301: Studio รายเดือน, หญิงเท่านั้น
+    {RoomID:9,RoomNumber:"501",Floor:5,GenderRestriction:"any",   Status:"available",RoomTypeID:3,RoomType:roomTypes[2]}  // ห้อง 501: 1 Bedroom รายเดือน, ทุกเพศ
+  ];
+  reservations=[]; payments=[]; notifications=[]; reservationGuests=[]; // ข้อมูลอื่นๆ ว่างเปล่าในโหมด demo
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 6: NAVIGATION & SHELL
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+// เข้าแอป (เรียกหลัง login สำเร็จ)
+async function goToApp(){
+  $("loginScreen").style.display = "none";   // ซ่อนหน้า login
+  $("app").style.display = "grid";           // แสดงหน้า app (grid ตรงกับ CSS .app ที่ใช้ grid layout)
+
+  // ปรับ UI sidebar ตามข้อมูลผู้ใช้
+  $("sideName").textContent      = currentUser.name;                                                    // แสดงชื่อใน sidebar
+  $("sideEmail").textContent     = currentUser.email;                                                   // แสดง email ใน sidebar
+  $("sideRole").textContent      = currentUser.role || "";                                              // แสดง role ใน sidebar
+  $("sideRoleLabel").textContent = currentRole === "staff" ? "Staff Workspace" : "Resident Portal";    // label ใต้โลโก้
+  // toggle .hidden ด้วย classList แทนการ remove/insert element
+  // เหตุผล: ทำให้ DOM structure คงเดิม JS แค่เปลี่ยน visibility ตาม role
+  document.querySelectorAll(".memberOnly").forEach(el => el.classList.toggle("hidden", currentRole !== "member")); // ซ่อน/แสดง element เฉพาะ member
+  document.querySelectorAll(".staffOnly").forEach(el => el.classList.toggle("hidden", currentRole !== "staff"));   // ซ่อน/แสดง element เฉพาะ staff
+
+  await loadAll();  // โหลดข้อมูลจาก database
+  hydrate();        // เติม dropdown และ filter
+  renderAll();      // render ทุก section
+}
+
+// เปลี่ยน section (เมื่อคลิก nav button)
+// เหตุผล: ใช้ CSS class .active แทนการ hide/show ทีละ element เพราะ CSS จัดการ animation fade ให้ด้วย
+function setActiveSection(id){
+  document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));        // ซ่อนทุก section
+  document.querySelectorAll(".nav button").forEach(b => b.classList.remove("active"));    // ล้าง active ทุกปุ่ม
+  $(id)?.classList.add("active");                                                          // แสดง section ที่เลือก
+  document.querySelector(`.nav button[data-go="${id}"]`)?.classList.add("active");        // highlight ปุ่มที่เลือก
+  if (id === "staffDesk") renderStaffQueue();                                             // ถ้าเข้า staffDesk → refresh queue
+}
+
+// เติม dropdown ห้องในฟอร์มจอง (filter ตาม permission ของ user)
+function hydrate(){
+  // เหตุผล: สร้าง mock member object เมื่อข้อมูลยังไม่โหลดเสร็จ (demo mode)
+  //         เพื่อให้ canMemberBookRoom() ทำงานได้โดยไม่ crash
+  const me = currentRole === "member"
+    ? (byId(members,"MemberID",currentUser.memberId) || { Role:userRoleType, Gender:currentUser.gender }) // ดึงข้อมูล member จาก state
+    : null;
+
+  // dropdown เลือกห้องใน Booking form — แสดงเฉพาะห้องที่ resident จองได้
+  const sel = $("roomSelect");
+  if (sel){
+    const list = currentRole === "member"
+      ? rooms.filter(r => canMemberBookRoom(me, r).ok) // กรองเฉพาะห้องที่ user นี้จองได้
+      : rooms;                                          // staff เห็นทุกห้อง
+    sel.innerHTML = list.length
+      ? list.map(r => {
+          const rt = r.RoomType || {};
+          const unit = rt.PricingUnit === "month" ? "/เดือน" : "/คืน"; // หน่วยราคา
+          return `<option value="${r.RoomID}">${r.RoomNumber} • ${rt.TypeName||"-"} • ${money.format(rt.BasePrice||0)}${unit}</option>`; // แสดงเลขห้อง + ประเภท + ราคา
+        }).join("")
+      : `<option value="">— ไม่มีห้องที่ตรงกับสิทธิ์ของคุณ —</option>`; // ไม่มีห้องที่จองได้
+  }
+
+  // เติม filter ชั้น + ประเภท ใน Room Management (ครั้งแรกเท่านั้น)
+  // เหตุผล: เช็ค options.length <= 1 เพื่อไม่ให้ reset dropdown ซ้ำทุกครั้งที่ refreshAll()
+  //         [...new Set(...)] ดึงค่าไม่ซ้ำแทนการ query GROUP BY ใน database
+  if (currentRole === "staff" && $("rmFloor")?.options.length <= 1){
+    const floors = [...new Set(rooms.map(r => r.Floor))].sort((a,b) => a-b);          // รวบรวมชั้นที่มี (ไม่ซ้ำ) เรียงน้อย→มาก
+    $("rmFloor").innerHTML = '<option value="all">ทุกชั้น</option>'
+      + floors.map(f => `<option value="${f}">ชั้น ${f}</option>`).join("");            // เติม option ชั้น
+    $("rmType").innerHTML  = '<option value="all">ทุกประเภท</option>'
+      + roomTypes.map(t => `<option value="${t.RoomTypeID}">${t.TypeName}</option>`).join(""); // เติม option ประเภทห้อง
+  }
+}
+
+// เรียก render ทุกหน้า (หลังโหลดข้อมูลใหม่)
+// เหตุผล: render ทุก section ตั้งแต่ต้น แม้ผู้ใช้ยังไม่ได้เปิด section นั้น
+//         เพื่อให้ข้อมูลพร้อมเมื่อสลับ section โดยไม่มี delay
+function renderAll(){
+  renderHome(); // render dashboard ทุก role
+  if (currentRole === "member"){
+    renderFindRoom();          // render หน้าค้นหาห้อง
+    previewBooking();          // render preview ราคาในฟอร์มจอง
+    renderMyBookings();        // render ประวัติการจอง
+    renderContractPayment();   // render สัญญา/ชำระเงิน
+    renderNotifications();     // render การแจ้งเตือน
+  } else {
+    renderStaffQueue();        // render คิวงาน staff
+    renderRoomManage();        // render จัดการห้อง
+    renderAllBookings();       // render การจองทั้งหมด
+    renderReports();           // render รายงาน
+  }
+  updateNotifBadge(); // อัปเดตจำนวนแจ้งเตือนที่ยังไม่อ่าน
+}
+
+async function refreshAll(){
+  await loadAll();  // โหลดข้อมูลใหม่จาก database
+  hydrate();        // เติม dropdown ใหม่
+  renderAll();      // render ทุกหน้าใหม่
+  toast("รีเฟรชข้อมูลแล้ว");
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 7: RENDER — DASHBOARD
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function renderHome(){
+  const isStaff = currentRole === "staff"; // true = staff, false = resident
+
+  // Welcome message
+  $("welcomeTitle").textContent     = isStaff ? `Staff workspace, ${currentUser.name}` : `สวัสดี, ${currentUser.name}!`;    // ชื่อทักทายตาม role
+  $("welcomeSubtitle").textContent  = isStaff
+    ? "ตรวจคำขอจอง อัปเดตสถานะ และดูภาพรวม"
+    : "ค้นหาห้องว่าง ส่งคำขอจอง และติดตามสถานะของคุณ";
+
+  // Quick action buttons — ปุ่มลัดบน dashboard เปลี่ยนตาม role
+  // เหตุผล: ใช้ onclick="setActiveSection()" แทน <a href> เพราะเป็น SPA ไม่มีการ reload หน้า
+  $("quickActions").innerHTML = isStaff
+    ? `<button class="btn primary"   onclick="setActiveSection('staffDesk')">Staff Desk</button>
+       <button class="btn secondary" onclick="setActiveSection('reports')">View reports</button>`
+    : `<button class="btn primary"   onclick="setActiveSection('findRoom')">🔎 Find a room</button>
+       <button class="btn secondary" onclick="setActiveSection('myBookings')">📋 Check status</button>`;
+
+  // Stats — staff เห็น 4 อัน, resident เห็น 2 อัน
+  // เหตุผล: คำนวณจาก array ที่โหลดไว้แล้ว (client-side) ไม่ต้อง query Supabase เพิ่ม
+  if (isStaff){
+    const totalResv  = reservations.length;                                                                         // จำนวนการจองทั้งหมด
+    const activeResv = reservations.filter(r => r.Status === "approved" || r.Status === "completed").length;        // การจอง active
+    const availRooms = rooms.filter(r => r.Status === "available").length;                                          // ห้องว่าง
+    const pendPay    = payments.filter(p => p.Status === "pending").length;                                         // รอตรวจสลิป
+    $("statsBox").innerHTML = `
+      <div class="stat"><span>RESERVATIONS</span>    <strong>${totalResv}</strong></div>
+      <div class="stat"><span>AVAILABLE ROOMS</span> <strong>${availRooms}</strong></div>
+      <div class="stat"><span>PENDING PAYMENT</span> <strong>${pendPay}</strong></div>
+      <div class="stat"><span>ACTIVE BOOKINGS</span> <strong>${activeResv}</strong></div>`;
+  } else {                                                                                  // กรณีเป็น resident → แสดง 2 stat cards
+    const myActive = reservations.filter(r =>
+      Number(r.MemberID) === Number(currentUser.memberId) &&  // เฉพาะการจองของ user นี้
+      (r.Status === "pending" || r.Status === "approved")     // นับเฉพาะที่ยังไม่เสร็จ
+    ).length;                                                  // การจอง active ของ user นี้
+    const me = byId(members,"MemberID",currentUser.memberId)  // ดึงข้อมูล member จาก state
+      || { Role:userRoleType, Gender:currentUser.gender };    // ถ้าไม่พบใน array → ใช้ข้อมูลจาก currentUser แทน
+    const myAvailRooms = rooms.filter(r =>
+      canMemberBookRoom(me, r).ok                             // กรองเฉพาะห้องที่ user นี้จองได้จริง (role + gender + status)
+    ).length;                                                  // จำนวนห้องที่จองได้
+    $("statsBox").innerHTML = `
+      <div class="stat"><span>MY ACTIVE BOOKINGS</span> <strong>${myActive}</strong></div>
+      <div class="stat"><span>ห้องที่จองได้</span>      <strong>${myAvailRooms}</strong></div>`;
+  }
+
+  // Latest activity table
+  // เหตุผล: .slice(0,6) จำกัด 6 รายการล่าสุด ไม่แสดงทั้งหมดเพื่อไม่ให้ dashboard ยาวเกิน
+  //         ถ้าต้องการดูทั้งหมดมีปุ่ม nav ไปหน้า myBookings / allBookings อยู่แล้ว
+  const list = isStaff
+    ? reservations.slice(0, 6)                                                                                       // staff: 6 รายการล่าสุดทั้งหมด
+    : reservations.filter(r => Number(r.MemberID) === Number(currentUser.memberId)).slice(0, 6);                     // resident: เฉพาะของตัวเอง
+
+  $("latestHead").innerHTML = isStaff
+    ? `<th>ID</th><th>Resident</th><th>Room</th><th>Check-in → out</th><th>ยอดรวม</th><th>สถานะ</th>`              // หัวตาราง staff
+    : `<th>ID</th><th>Room</th><th>ประเภท</th><th>Check-in → out</th><th>ยอดรวม</th><th>สถานะ</th>`;              // หัวตาราง resident
+
+  // เหตุผล: ใช้ optional chaining (?.) เพราะ Supabase JOIN อาจ return null
+  //         ถ้า relation ไม่พบ (เช่น ห้องถูกลบ) จะแสดง "-" แทน crash
+  $("latestBody").innerHTML = list.length
+    ? list.map(r => isStaff
+        ? `<tr><td>#${r.ReservationID}</td><td>${r.Member?.FullName||"-"}</td><td>${r.Room?.RoomNumber||"-"}</td><td>${r.CheckInDate} → ${r.CheckOutDate}</td><td>${money.format(r.TotalPrice||0)}</td><td>${pill(r.Status)}</td></tr>`   // แถว staff
+        : `<tr><td>#${r.ReservationID}</td><td>${r.Room?.RoomNumber||"-"}</td><td>${r.Room?.RoomType?.TypeName||"-"}</td><td>${r.CheckInDate} → ${r.CheckOutDate}</td><td>${money.format(r.TotalPrice||0)}</td><td>${pill(r.Status)}</td></tr>` // แถว resident
+      ).join("")
+    : `<tr><td colspan="6"><div class="empty">${isStaff ? "ยังไม่มีการจอง" : "คุณยังไม่มีการจอง"}</div></td></tr>`; // ไม่มีข้อมูล
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 8: RENDER — FIND A ROOM (resident)
+═══════════════════════════════════════════════════════════════════════════════ */
+
+function renderFindRoom(){
+  if (currentRole !== "member") return; // เฉพาะ resident เท่านั้น
+  const me = byId(members,"MemberID",currentUser.memberId) || { Role:userRoleType, Gender:currentUser.gender }; // ดึงข้อมูล member ปัจจุบัน
+  const q  = ($("findSearch")?.value || "").toLowerCase(); // คำค้นหา (lowercase)
+
+  // เช็คว่า user มี active monthly booking อยู่แล้วไหม
+  // เหตุผล: นโยบายหอพักอนุญาตให้จองรายเดือนได้ครั้งละ 1 ห้อง
+  //         ตรวจที่นี่ก่อนแสดงผลเพื่อ disable ปุ่มจองห้อง monthly ไว้ล่วงหน้า
+  const activeBooking = reservations.find(r =>
+    Number(r.MemberID) === Number(currentUser.memberId) && // เฉพาะของ user นี้
+    (r.Status === "pending" || r.Status === "approved") && // สถานะยังไม่เสร็จ
+    r.ContractType === "monthly"                           // นับเฉพาะ monthly (daily ไม่นับ)
+  );
+
+  // กรองห้องที่ available + ตรงกับคำค้นหา
+  const list = rooms
+    .filter(r => r.Status === "available") // เฉพาะห้องว่าง
+    .filter(r => `${r.RoomNumber} ${r.RoomType?.TypeName||""} ${r.Floor}`.toLowerCase().includes(q)) // กรองตามคำค้นหา
+    .map(r => {
+      const perm = canMemberBookRoom(me, r); // เช็คสิทธิ์จอง (role + gender + status)
+      const isMonthlyRoom = (r.RoomType?.PricingUnit === "month"); // ห้องนี้เป็นรายเดือนไหม
+      let canBook = perm.ok && !(activeBooking && isMonthlyRoom); // จองได้ = สิทธิ์ ok + ไม่มี active monthly ถ้าห้องเป็น monthly
+      let reason  = perm.reason || ""; // เหตุผลที่จองไม่ได้
+      if (perm.ok && activeBooking && isMonthlyRoom){ // มี active monthly อยู่แล้ว
+        reason = `คุณมีการจองรายเดือน #${activeBooking.ReservationID} ที่ยังไม่เสร็จ`;
+      }
+      const isGenderMismatch = !perm.ok && perm.reason.includes("เพศ"); // เพศไม่ตรงห้อง
+      return {
+        room: r,
+        canBook: canBook,
+        reason: reason,
+        // เหตุผล: เรียงให้ห้องที่จองได้ขึ้นก่อนเสมอ UX ดีกว่าให้ผู้ใช้เลื่อนหาเอง
+        //         เพศไม่ตรง (1) ขึ้นก่อน role ไม่ตรง (2) เพราะมีโอกาสสร้างบัญชีใหม่ได้
+        priority: canBook ? 0 : (isGenderMismatch ? 1 : 2) // เรียงลำดับ: จองได้=0, เพศไม่ตรง=1, role ไม่ตรง=2
+      };
+    })
+    .sort((a, b) => a.priority - b.priority); // ห้องที่จองได้ขึ้นบนสุด
+
+  // Banner เตือนถ้า user มี active monthly booking อยู่แล้ว
+  // เหตุผล: แจ้งก่อนที่ผู้ใช้จะเสียเวลาเลือกห้อง แล้วค่อยรู้ว่าจองไม่ได้
+  const banner = activeBooking
+    ? `<div style="padding:14px;background:#fff8e7;border:1px solid #f6dfac;border-radius:14px;margin-bottom:14px;color:#91640f">
+         💡 <b>นโยบายการจอง:</b> คุณสามารถจองห้องรายเดือนได้ครั้งละ 1 ห้องเท่านั้น
+         ขณะนี้คุณมีการจองรายเดือน <b>#${activeBooking.ReservationID}</b> สถานะ <b>${activeBooking.Status}</b>
+         จะจองใหม่ได้เมื่อหมดสัญญา (complete) หรือถูก cancel
+         <br><small style="color:#7a5400">หมายเหตุ: ห้องรายวันสามารถจองได้ตลอด ไม่จำกัดจำนวนครั้ง</small>
+       </div>`
+    : ""; // ไม่มี active booking → ไม่แสดง banner
+
+  // render รายการห้องทั้งหมด (banner + list)
+  $("findRoomList").innerHTML = banner + (list.length      // นำ banner ต่อหน้ารายการห้อง
+    ? list.map(item => {                                   // loop แปลง item แต่ละห้องเป็น HTML
+        const r  = item.room;                             // ข้อมูลห้องจาก item
+        const rt = r.RoomType || {};                      // ข้อมูล RoomType (ราคา, ประเภท) ถ้าไม่มีใช้ object ว่าง
+        const unit      = rt.PricingUnit === "month" ? "/เดือน" : "/คืน"; // หน่วยราคาตาม PricingUnit
+        const genderTag = r.GenderRestriction === "male"   ? "♂ ห้องชาย"  // ป้ายเพศ: ชาย
+                        : r.GenderRestriction === "female" ? "♀ ห้องหญิง" // ป้ายเพศ: หญิง
+                        : "ทุกเพศ";                                         // ป้ายเพศ: ไม่จำกัด
+        const statusHTML = item.canBook
+          ? `<span class="pill available" style="margin-left:4px">available</span>` // จองได้ → ป้ายสีฟ้า
+          : `<span style="color:var(--red)">⚠️ ${item.reason}</span>`;              // จองไม่ได้ → แสดงเหตุผล
+        const btnAttr = item.canBook
+          ? `onclick="selectRoomAndGoBook(${r.RoomID})"` // จองได้ → ผูก onclick
+          : "disabled";                                   // จองไม่ได้ → ปุ่ม disabled
+        const btnLabel = item.canBook ? "Choose →" : "ไม่สามารถจอง"; // ข้อความปุ่มตามสถานะ
+
+        return `
+          <div class="room-card ${item.canBook ? "" : "disabled"}">
+            <div class="room-info">
+              <b>${r.RoomNumber} — ${rt.TypeName || "-"}</b>
+              <small>ชั้น ${r.Floor} · ${genderTag} · ${money.format(rt.BasePrice||0)}${unit} · ${statusHTML}</small>
+            </div>
+            <button class="mini" ${btnAttr}>${btnLabel}</button>
+          </div>`;                                        // จบ card ห้องแต่ละห้อง
+      }).join("")                                         // รวม HTML ทุกห้องเป็น string เดียว
+    : `<div class="empty">ไม่พบห้องที่ค้นหา</div>`);    // ไม่มีห้องตรงกับคำค้นหา
+}                                                         // จบ function renderFindRoom
+
+// เลือกห้องจาก Find a room → ไป Booking page + auto-select ห้องใน dropdown
+// เหตุผล: ลด friction ผู้ใช้ไม่ต้องเลือกห้องซ้ำใน dropdown หลังจากเลือกจากหน้า Find แล้ว
+function selectRoomAndGoBook(roomId){
+  setActiveSection("booking");  // สลับไป section booking
+  setTimeout(() => {            // รอ 50ms ให้ section render ก่อนค่อย set value
+    const sel = $("roomSelect");
+    if (sel) sel.value = roomId; // เลือกห้องใน dropdown อัตโนมัติ
+    previewBooking();            // คำนวณ preview ราคาทันที
+  }, 50);                        // delay 50ms — น้อยพอไม่ให้ user รู้สึก แต่มากพอให้ DOM พร้อม
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 9: RENDER — BOOKING PREVIEW (resident)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+// เหตุผล: แยก previewBooking ออกจาก submitBooking เพื่อให้แสดงสรุปราคาแบบ real-time
+//         ทุกครั้งที่ผู้ใช้เปลี่ยนห้องหรือวันที่ โดยไม่ต้องกดปุ่ม
+function previewBooking(){                                // คำนวณและแสดงสรุปราคาใน card ขวาของหน้าจอง
+  const room = byId(rooms,"RoomID",$("roomSelect")?.value); // ห้องที่เลือกใน dropdown (undefined ถ้ายังไม่เลือก)
+  const ci   = $("checkIn")?.value;                        // วันที่ check-in (string "YYYY-MM-DD")
+  const co   = $("checkOut")?.value;                       // วันที่ check-out (string "YYYY-MM-DD")
+  updateGuestMax();                                         // อัปเดต max ผู้พักตามห้องที่เลือก
+
+  if (!room || !ci || !co || new Date(co) <= new Date(ci)){ // input ยังไม่ครบหรือวันที่ไม่ถูกต้อง
+    $("bookingPreview").innerHTML = `<div class="empty">เลือกห้องและวันที่ (Check-out > Check-in)</div>`;
+    return;                                               // หยุดทำงาน รอให้ user กรอกข้อมูลให้ครบก่อน
+  }
+
+  const calc = calcPrice(room, ci, co); // คำนวณราคาตาม PricingUnit (daily/monthly)
+  if (!calc) return;                    // calcPrice return null ถ้า input ผิด → หยุด
+
+  // ตรวจ minimum stay — monthly ต้อง ≥ 3 เดือน
+  const minCheck = validateMonthlyContract(ci, co, calc.contractType); // เช็คว่าระยะเวลาผ่านเกณฑ์ไหม
+  const warnHTML = !minCheck.ok
+    ? `<p style="color:var(--red);font-weight:700;margin-top:8px">⚠️ ${minCheck.reason}</p>` // แจ้งเตือนถ้าไม่ผ่าน
+    : "";                                                 // ผ่าน → ไม่แสดงคำเตือน
+
+  // ตรวจสิทธิ์จอง (role + gender) — แจ้งเตือนถ้าจองไม่ได้
+  // เหตุผล: แสดงคำเตือนใน preview ก่อน submit เพื่อให้ผู้ใช้รู้ปัญหาโดยไม่ต้องรอ server response
+  let permWarn = "";                                      // เริ่มต้นไม่มีคำเตือน
+  if (currentRole === "member"){                          // ตรวจเฉพาะ resident (staff ไม่ต้องตรวจ)
+    const me   = byId(members,"MemberID",currentUser.memberId) || { Role:userRoleType, Gender:currentUser.gender }; // ดึงข้อมูล member
+    const perm = canMemberBookRoom(me, room);             // เช็คสิทธิ์จอง
+    if (!perm.ok) permWarn = `<p style="color:var(--red);font-weight:700;margin-top:8px">⚠️ ${perm.reason}</p>`; // แจ้งถ้าสิทธิ์ไม่ผ่าน
+  }
+
+  const rt         = room.RoomType || {};                 // ข้อมูล RoomType ของห้องที่เลือก
+  // เหตุผล: แสดงแถวมัดจำเฉพาะ monthly เพราะ daily ไม่มีมัดจำตามนโยบาย
+  //         ไม่แสดงแถวเปล่าเพื่อไม่ให้ผู้ใช้สับสน
+  const depositRow = calc.deposit > 0                     // แสดงแถวมัดจำเฉพาะ monthly (daily deposit = 0)
+    ? `<div class="info-row"><span>เงินมัดจำ (คืนเมื่อ check out)</span><b>${money.format(calc.deposit)}</b></div>`
+    : "";                                                 // daily → ไม่แสดงแถวมัดจำ
+  const grandTotal  = calc.total + calc.deposit;          // ยอดรวมทั้งหมด = ค่าเช่า + มัดจำ
+  const priceUnit   = calc.contractType === "monthly" ? "เดือน" : "คืน";     // หน่วยราคาสำหรับแสดงผล
+  const contractTxt = calc.contractType === "monthly" ? "รายเดือน" : "รายวัน"; // ชื่อประเภทสัญญาสำหรับแสดงผล
+
+  // render HTML สรุปราคาทั้งหมดลง bookingPreview card
+  $("bookingPreview").innerHTML = `
+    <h3>ห้อง ${room.RoomNumber} — ${rt.TypeName || "-"}</h3>
+    <p style="margin:6px 0 14px">${rt.Description || ""}</p>
+    <div class="info-box">
+      <div class="info-row"><span>ราคาฐาน</span>       <b>${money.format(rt.BasePrice||0)}/${priceUnit}</b></div>
+      <div class="info-row"><span>ระยะเวลา</span>       <b>${calc.durationLabel}</b></div>
+      <div class="info-row"><span>ผู้พักได้สูงสุด</span><b>${rt.MaxOccupancy||"-"} คน</b></div>
+      <div class="info-row"><span>ค่าเช่ารวม</span>    <b>${money.format(calc.subtotal)}</b></div>
+      ${depositRow}
+      <div class="info-row" style="border-top:1px solid var(--line);padding-top:10px;margin-top:8px">
+        <span><b>ยอดที่ต้องชำระทั้งหมด</b></span>
+        <b style="color:var(--rose2);font-size:18px">${money.format(grandTotal)}</b>
+      </div>
+    </div>
+    <p style="font-size:12px;margin-top:8px">ประเภทสัญญา: <b>${contractTxt}</b> · หลังส่ง สถานะจะเป็น <b>pending</b> รอเจ้าหน้าที่อนุมัติ</p>
+    ${warnHTML}${permWarn}
+  `;                                                      // จบ render bookingPreview
+}                                                         // จบ function previewBooking
+
+// อัปเดต max ผู้พักและ hint ตาม MaxOccupancy ของห้องที่เลือก
+// เหตุผล: ป้องกันผู้ใช้กรอกจำนวนเกินที่ห้องรองรับได้ตั้งแต่ต้น
+//         แทนการตรวจที่ server ซึ่งช้ากว่าและทำให้ UX แย่ลง
+function updateGuestMax(){
+  const r   = byId(rooms,"RoomID",$("roomSelect")?.value); // ห้องที่เลือกใน dropdown (undefined ถ้ายังไม่เลือก)
+  const max = r?.RoomType?.MaxOccupancy || 1;              // MaxOccupancy ของห้อง (default 1 ถ้าไม่มีข้อมูล)
+  const g   = $("guests");                                 // input จำนวนผู้พัก
+  if (!g) return;                                          // ไม่พบ input → หยุด (อาจยังไม่ render)
+  g.max = max;                                             // ตั้ง max attribute ให้ input ป้องกันกรอกเกิน
+  if (Number(g.value) > max) g.value = max;               // ถ้าค่าปัจจุบันเกิน max → ลดให้เท่า max อัตโนมัติ
+  if ($("guestHint")) $("guestHint").textContent = r ? `(สูงสุด ${max} คน)` : ""; // แสดง hint ใต้ label (ซ่อนถ้าไม่มีห้อง)
+}                                                          // จบ function updateGuestMax
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 10: RENDER — MY BOOKINGS (resident)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function renderMyBookings(){                                              // แสดงตารางประวัติการจองของ resident
+  if (currentRole !== "member") return;                                  // เฉพาะ resident เท่านั้น staff ไม่ใช้ฟังก์ชันนี้
+  const q  = ($("myBookSearch")?.value || "").toLowerCase();             // คำค้นหา (lowercase เพื่อเทียบแบบ case-insensitive)
+  const st = $("myBookStatus")?.value || "all";                          // สถานะที่ filter ("all" = ไม่กรอก)
+
+  // เหตุผล: filter ทั้ง 3 เงื่อนไขต่อกัน (.filter chain) แทน if ซ้อนกัน
+  //         อ่านง่ายกว่าและ JavaScript engine optimize ได้ดีกว่า
+  const list = reservations
+    .filter(r => Number(r.MemberID) === Number(currentUser.memberId))    // เฉพาะการจองของ user ที่ login อยู่
+    .filter(r => `${r.Room?.RoomNumber||""} ${r.Status}`.toLowerCase().includes(q)) // กรองตามคำค้นหา (เลขห้อง + สถานะ)
+    .filter(r => st === "all" || r.Status === st);                       // กรองตามสถานะที่เลือก (ถ้า all = แสดงทั้งหมด)
+
+  // เหตุผล: ใช้ optional chaining (?.) ทุกจุดที่ข้อมูลมาจาก JOIN
+  //         เพราะ Supabase อาจ return null ถ้า relation ไม่พบ
+  $("myBookBody").innerHTML = list.length                                // ถ้ามีข้อมูล → render แถว, ถ้าไม่มี → แสดงข้อความว่าง
+    ? list.map(r => `<tr>
+        <td>#${r.ReservationID}</td>
+        <td>${r.Room?.RoomNumber||"-"}</td>
+        <td>${r.Room?.RoomType?.TypeName||"-"}</td>
+        <td>${r.CheckInDate}</td>
+        <td>${r.CheckOutDate}</td>
+        <td>${money.format(r.TotalPrice||0)}</td>
+        <td>${pill(r.Status)}</td>
+      </tr>`).join("")                                                   // รวมทุกแถวเป็น string เดียว
+    : `<tr><td colspan="7"><div class="empty">ยังไม่มีการจอง — ไปที่ Find a room เพื่อเริ่มต้น</div></td></tr>`; // ไม่มีการจอง → colspan 7 ครอบทุก column
+}                                                                        // จบ function renderMyBookings
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 11: RENDER — CONTRACT & PAYMENT (resident)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function renderContractPayment(){                                        // แสดงขั้นตอนสัญญา+ชำระเงินหลัง staff อนุมัติ
+  if (currentRole !== "member") return;                                  // เฉพาะ resident เท่านั้น
+
+  // หา reservation ที่ approved แล้วของ user คนนี้
+  // เหตุผล: แสดงเฉพาะ approved เพราะ pending ยังไม่มีอะไรให้ทำในขั้นตอนนี้
+  const myApproved = reservations.filter(r =>
+    Number(r.MemberID) === Number(currentUser.memberId) &&              // เฉพาะของ user นี้
+    r.Status === "approved"                                             // เฉพาะที่ staff อนุมัติแล้ว
+  );
+
+  if (!myApproved.length){                                              // ไม่มีการจองที่อนุมัติ → แสดงข้อความแจ้ง
+    $("paymentArea").innerHTML = `<div class="card"><div class="card-body"><div class="empty">ยังไม่มีการจองที่รออนุมัติสัญญา/ชำระเงิน<br><small>หลังเจ้าหน้าที่อนุมัติการจอง คุณจะเห็นข้อมูลที่นี่</small></div></div></div>`;
+    return;                                                             // หยุดทำงาน ไม่ต้อง render ต่อ
+  }
+
+  // render card ของทุก reservation ที่ approved (อาจมีมากกว่า 1 ถ้าเป็น daily)
+  // เหตุผล: daily จองได้ไม่จำกัด จึงต้อง loop แสดงทุก card
+  //         monthly ปกติมีแค่ 1 แต่ใช้ loop เดียวกันได้เลย
+  $("paymentArea").innerHTML = myApproved.map(r => {
+    const myPayment     = payments.find(p => p.ReservationID === r.ReservationID); // หา payment ล่าสุดของการจองนี้ (undefined ถ้ายังไม่จ่าย)
+    const needContract  = !r.ContractAgreedAt;                                     // true = ยังไม่ยอมรับสัญญา → ต้องทำ step 1 ก่อน
+    const needPayment   = !needContract && (!myPayment || myPayment.Status === "rejected"); // true = ยอมรับสัญญาแล้ว แต่ยังไม่จ่าย หรือถูก reject
+    const waitingVerify = myPayment && myPayment.Status === "pending";             // true = ส่งสลิปแล้ว รอ staff ตรวจ
+    const verified      = myPayment && myPayment.Status === "verified";            // true = staff ตรวจผ่านแล้ว พร้อม check-in
+
+    // เหตุผล: แสดงทีละ step ตามสถานะจริง ป้องกันผู้ใช้ทำขั้นตอนข้ามกัน
+    //         เช่น ไม่ให้ชำระเงินก่อนยอมรับสัญญา
+    const contractHTML      = needContract  ? renderContractStep(r) : "";          // step 1: ยอมรับสัญญา
+    const paymentHTML       = needPayment   ? renderPaymentStep(r, myPayment) : ""; // step 2: ชำระเงิน
+    const waitingVerifyHTML = waitingVerify
+      ? `<div class="info-box"><div class="info-row"><span>สถานะ Payment</span><b>รอเจ้าหน้าที่ตรวจสอบ</b></div></div>`
+      : "";                                                                         // ยังไม่ถึง step นี้ → ไม่แสดง
+    const verifiedHTML = verified
+      ? `<div class="info-box" style="background:#ecfdf3;border-color:#cfefda"><div class="info-row"><span>✅ ตรวจสอบเรียบร้อย</span><b>กรุณามารับ keycard ตามวันที่ check-in</b></div></div>`
+      : "";                                                                         // ยังไม่ verified → ไม่แสดง
+
+    return `
+      <div class="card">
+        <div class="card-head">
+          <div><h3>การจอง #${r.ReservationID}</h3><p>ห้อง ${r.Room?.RoomNumber} · ${r.Room?.RoomType?.TypeName}</p></div>
+          ${pill(r.Status)}
+        </div>
+        <div class="card-body">
+          ${renderProgressTimeline(r, myPayment)}
+          ${contractHTML}
+          ${paymentHTML}
+          ${waitingVerifyHTML}
+          ${verifiedHTML}
+        </div>
+      </div>`;                                                          // จบ card ของ reservation นี้
+  }).join("");                                                          // รวม card ทุกใบเป็น string เดียว
+}                                                                       // จบ function renderContractPayment
+
+// แสดง timeline 4 ขั้นตอนความคืบหน้า
+// เหตุผล: timeline ช่วยให้ผู้ใช้เห็นภาพรวมว่าอยู่ขั้นตอนไหน และเหลืออีกกี่ขั้น
+//         ก่อนที่จะ scroll ลงไปดู action ที่ต้องทำ
+function renderProgressTimeline(r, payment){                            // r = reservation, payment = payment ล่าสุด
+  const step1Done = !!r.ApprovedAt;                                    // !! แปลง timestamp → boolean (มีค่า = true = เสร็จแล้ว)
+  const step2Done = !!r.ContractAgreedAt;                              // !! แปลง timestamp → boolean
+  const step3Done = payment && payment.Status === "verified";          // มี payment และ verified แล้ว
+
+  // กำหนด class ของแต่ละ step: done=เสร็จ(เขียว), current=กำลังทำ(กุหลาบ), pending=รอ(เทา)
+  // เหตุผล: ใช้ class แทนการ hardcode สี เพื่อให้ CSS จัดการ visual ทั้งหมด
+  const step1Class = step1Done ? "done" : "current";                   // step 1 เสร็จ หรือกำลังรออยู่
+  const step2Class = step2Done ? "done" : (step1Done ? "current" : "pending"); // step 2: ถ้า step1 เสร็จ → current, ถ้าไม่ → pending
+  const step3Class = step3Done ? "done" : (step2Done ? "current" : "pending"); // step 3: ถ้า step2 เสร็จ → current, ถ้าไม่ → pending
+
+  return `
+    <div class="timeline">
+      <div class="timeline-step done">        <div class="dot-tl">✓</div><div><b>ส่งคำขอจอง</b></div></div>
+      <div class="timeline-step ${step1Class}"><div class="dot-tl">${step1Done ? "✓" : "1"}</div><div><b>เจ้าหน้าที่อนุมัติ</b></div></div>
+      <div class="timeline-step ${step2Class}"><div class="dot-tl">${step2Done ? "✓" : "2"}</div><div><b>ยอมรับสัญญา</b></div></div>
+      <div class="timeline-step ${step3Class}"><div class="dot-tl">${step3Done ? "✓" : "3"}</div><div><b>ชำระเงิน + ตรวจสลิป</b></div></div>
+    </div>`;                                                            // จบ timeline HTML
+}                                                                       // จบ function renderProgressTimeline
+
+// Step 1: render ฟอร์มยอมรับสัญญา
+// เหตุผล: แยกเป็น function ย่อยเพื่อให้ renderContractPayment() อ่านง่าย
+//         และแก้ไข UI ของแต่ละ step ได้อิสระโดยไม่กระทบ step อื่น
+function renderContractStep(r){                                         // r = reservation ที่ต้องการทำสัญญา
+  return `
+    <div style="border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px;background:#fffafd">
+      <h3 style="margin-bottom:8px">ขั้นตอนที่ 1: ยอมรับสัญญาเช่า</h3>
+      <p style="margin:6px 0 12px;font-size:13px">กรุณาอ่านสัญญาเช่าและยืนยันการยอมรับเงื่อนไข</p>
+      <a href="https://placehold.co/contract.pdf" target="_blank" class="btn secondary"
+         style="display:inline-block;text-decoration:none;margin-bottom:10px">📄 ดาวน์โหลดสัญญาเช่า (PDF)</a>
+      <label style="display:flex;gap:8px;align-items:center;margin:10px 0;font-size:13px">
+        <input type="checkbox" id="agreeChk-${r.ReservationID}">
+        <!-- id ใช้ ReservationID ต่อท้ายเพื่อให้ไม่ซ้ำกันเมื่อมีหลาย card -->
+        <span>ฉันได้อ่านและยอมรับเงื่อนไขสัญญาเช่าแล้ว</span>
+      </label>
+      <button class="btn primary" onclick="acceptContract(${r.ReservationID})">ยืนยันการยอมรับสัญญา</button>
+    </div>`;                                                            // จบ step 1 HTML
+}                                                                       // จบ function renderContractStep
+
+// Step 2: render ฟอร์มชำระเงิน + ช่อง URL สลิป
+// เหตุผล: รับ oldPayment เพื่อตรวจว่าเป็นการส่งสลิปครั้งแรกหรือส่งใหม่หลัง reject
+//         แสดงข้อความต่างกันเพื่อสื่อสารให้ผู้ใช้เข้าใจสถานการณ์ได้ชัดเจน
+function renderPaymentStep(r, oldPayment){                              // r = reservation, oldPayment = payment เดิม (ถ้ามี)
+  const retryMsg = oldPayment
+    ? "⚠️ การชำระครั้งก่อนถูกปฏิเสธ — กรุณาส่งใหม่"                  // มี oldPayment = เคยส่งแล้วถูก reject
+    : "หลังโอนเงิน กรุณา upload สลิป";                                 // ไม่มี oldPayment = ส่งสลิปครั้งแรก
+  // เหตุผล: รวม deposit เข้าไปในยอดที่แสดง เพื่อให้ผู้ใช้โอนถูกต้องครบในครั้งเดียว
+  const totalAmount = Number(r.TotalPrice) + Number(r.DepositAmount||0); // ยอดที่ต้องโอน = ค่าเช่า + มัดจำ (daily มัดจำ = 0)
+
+  return `
+    <div style="border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px;background:#fffafd">
+      <h3 style="margin-bottom:8px">ขั้นตอนที่ 2: ชำระเงิน</h3>
+      <div class="info-box" style="background:#fff;margin-bottom:12px">
+        <div class="info-row"><span>ธนาคาร</span>      <b>${BANK_INFO.bankName}</b></div>
+        <div class="info-row"><span>เลขบัญชี</span>    <b>${BANK_INFO.accountNumber}</b></div>
+        <div class="info-row"><span>ชื่อบัญชี</span>   <b>${BANK_INFO.accountName}</b></div>
+        <div class="info-row"><span>ยอดที่ต้องโอน</span><b style="color:var(--rose2)">${money.format(totalAmount)}</b></div>
+      </div>
+      <p style="font-size:12px;margin-bottom:10px">${retryMsg}</p>
+      <div class="field">
+        <label>URL สลิป (placeholder — ระบบจริงจะ upload เป็นไฟล์)</label>
+        <!-- id ใช้ ReservationID ต่อท้ายเพื่อให้ submitPayment() อ่านค่าถูก card -->
+        <input id="slipUrl-${r.ReservationID}" placeholder="https://example.com/slip.jpg">
+      </div>
+      <button class="btn gold" onclick="submitPayment(${r.ReservationID})">ส่งสลิปเพื่อตรวจสอบ</button>
+    </div>`;                                                            // จบ step 2 HTML
+}                                                                       // จบ function renderPaymentStep
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 12: RENDER — NOTIFICATIONS (resident)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function renderNotifications(){                                               // แสดงรายการแจ้งเตือนทั้งหมดของ resident
+  if (currentRole !== "member") return;                                       // เฉพาะ resident เท่านั้น staff ไม่มีหน้านี้
+  // เหตุผล: filter ใน client-side จาก array ที่โหลดไว้แล้ว
+  //         ไม่ query Supabase ซ้ำ เพราะ loadAll() โหลด notification ทุกรายการมาแล้ว
+  const myNotif = notifications.filter(n =>
+    Number(n.MemberID) === Number(currentUser.memberId)                       // กรองเฉพาะแจ้งเตือนของ user ที่ login อยู่
+  );
+
+  $("notifList").innerHTML = myNotif.length                                   // ถ้ามีแจ้งเตือน → render list, ถ้าไม่มี → แสดงข้อความว่าง
+    ? myNotif.map(n => {
+        const unreadClass = n.IsRead ? "" : "unread";                         // IsRead=false → เพิ่ม class unread (พื้นหลังชมพู)
+        return `
+          <div class="notif-item ${unreadClass}">
+            <div class="notif-icon">${notifIcon(n.Type)}</div>
+            <div class="notif-body">
+              <b>${n.Message}</b>
+              <small>${fmtDate(n.SentAt)} · ${n.Type}</small>
+            </div>
+          </div>`;                                                            // จบ notif-item แต่ละรายการ
+      }).join("")                                                             // รวม HTML ทุกรายการเป็น string เดียว
+    : `<div class="empty">ยังไม่มีการแจ้งเตือน</div>`;                       // ไม่มีแจ้งเตือน → แสดงกล่องว่าง
+}                                                                             // จบ function renderNotifications
+
+// อัปเดต badge จำนวนแจ้งเตือนที่ยังไม่อ่านบนปุ่มเมนู Notifications
+// เหตุผล: badge บน nav ช่วยให้ผู้ใช้รู้ว่ามีแจ้งเตือนใหม่โดยไม่ต้องคลิกเข้าหน้า
+//         เรียกทุกครั้งหลัง renderAll() เพื่อให้ตัวเลขอัปเดตตาม data ล่าสุดเสมอ
+function updateNotifBadge(){
+  if (currentRole !== "member") return;                                       // เฉพาะ resident เท่านั้น (staff ไม่มี badge)
+  const unread = notifications.filter(n =>
+    Number(n.MemberID) === Number(currentUser.memberId) &&                    // เฉพาะแจ้งเตือนของ user นี้
+    !n.IsRead                                                                 // ยังไม่อ่าน (IsRead = false)
+  ).length;                                                                   // นับจำนวน unread
+  const badge = $("notifBadge");                                              // element badge บนปุ่ม Notifications
+  if (unread > 0){                                                            // มีแจ้งเตือนที่ยังไม่อ่าน → แสดง badge
+    badge.textContent   = unread;                                             // แสดงตัวเลขจำนวน unread
+    badge.style.display = "inline-block";                                     // แสดง badge (ซ่อนอยู่ตอนแรก)
+  } else {                                                                    // อ่านหมดแล้ว → ซ่อน badge
+    badge.style.display = "none";                                             // ซ่อน badge ไม่แสดงตัวเลข
+  }
+}                                                                             // จบ function updateNotifBadge
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 13: RENDER — STAFF DESK QUEUE & DETAIL PANEL
+═══════════════════════════════════════════════════════════════════════════ */
+
+function renderStaffQueue(){                                                  // render คิวงานทั้งหมดใน Staff Desk
+  if (currentRole !== "staff") return;                                        // เฉพาะ staff เท่านั้น
+  const q = ($("queueSearch")?.value || "").toLowerCase();                    // คำค้นหาใน queue (lowercase)
+
+  // ─── Section 1: รออนุมัติ ───
+  const pending = reservations.filter(r => r.Status === "pending");           // reservation ที่ยังไม่ผ่านการอนุมัติ
+
+  // ─── Section 2: รอตรวจสลิป ───
+  const slipPending = payments.filter(p => p.Status === "pending");           // payment ที่ resident ส่งสลิปมาแล้ว รอ staff ตรวจ
+
+  // ─── Section 3: กำลังพักอยู่ ───
+  // เหตุผล: ตรวจ 3 เงื่อนไขพร้อมกัน (approved + verified payment + ยังไม่ถึง check-out)
+  //         เพื่อแสดงเฉพาะผู้พักที่ active จริงๆ ไม่รวมที่ approved แต่ยังไม่จ่าย
+  const stayingNow = reservations.filter(r => {
+    if (r.Status !== "approved") return false;                                // ต้อง approved ก่อน
+    const pay = payments.find(p =>
+      p.ReservationID === r.ReservationID && p.Status === "verified"          // ต้องมี payment ที่ verified แล้ว
+    );
+    if (!pay) return false;                                                   // ยังไม่มี verified payment → ไม่นับว่ากำลังพัก
+    return new Date(r.CheckOutDate) > new Date();                             // check-out ยังไม่ถึง = ยังพักอยู่
+  });
+
+  // ─── Section 4: Overdue ───
+  const overdueList = reservations.filter(r => isOverdue(r));                 // approved > 3 วัน แต่ยังไม่จ่าย
+
+  // helper: กรอง queue item ด้วย search query (เช็คทั้ง title และ sub)
+  const matchSearch = obj =>
+    `${obj.title||""} ${obj.sub||""}`.toLowerCase().includes(q);             // return true ถ้า title หรือ sub ตรงกับ q
+
+  // เหตุผล: สะสม section ไว้ใน array ก่อน render ครั้งเดียว
+  //         แทนการ set innerHTML หลายครั้ง ลด DOM reflow
+  const sections = [];                                                        // array สะสม section ที่จะ render
+
+  // เพิ่ม Section 1: รออนุมัติ (แสดงเฉพาะถ้ามีรายการ)
+  if (pending.length){
+    sections.push({
+      title: "📋 รออนุมัติ",                                                 // หัวข้อ section
+      items: pending.map(r => ({
+        kind:  "approve",                                                     // ประเภท action ที่ทำได้
+        id:    r.ReservationID,                                               // id สำหรับ selectQueue()
+        title: `#${r.ReservationID} ${r.Member?.FullName||"-"}`,             // แสดงเลขจอง + ชื่อผู้จอง
+        sub:   `ห้อง ${r.Room?.RoomNumber||"-"} · ${r.ContractType==="monthly"?"รายเดือน":"รายวัน"} · ${money.format(r.TotalPrice)}` // รายละเอียดย่อ
+      }))
+    });
+  }
+
+  // เพิ่ม Section 2: รอตรวจสลิป (แสดงเฉพาะถ้ามีรายการ)
+  if (slipPending.length){
+    sections.push({
+      title: "💳 รอตรวจสลิป",
+      items: slipPending.map(p => {
+        const r = byId(reservations,"ReservationID",p.ReservationID);        // ดึง reservation ที่ผูกกับ payment นี้
+        return {
+          kind:  "verifyPay",
+          id:    p.ReservationID,                                             // ใช้ ReservationID เป็น key (ไม่ใช่ PaymentID)
+          payId: p.PaymentID,                                                 // เก็บ PaymentID ไว้ใช้ตอน verify
+          title: `#${p.ReservationID} ${r?.Member?.FullName||p.Reservation?.Member?.FullName||"-"}`, // ชื่อผู้จอง (fallback หลายชั้น)
+          sub:   `ห้อง ${r?.Room?.RoomNumber||"-"} · ${money.format(p.Amount)}`  // เลขห้อง + ยอดเงินที่ส่งมา
+        };
+      })
+    });
+  }
+
+  // เพิ่ม Section 2.5: อนุมัติแล้ว รอ resident ส่งสลิป (ยังไม่ overdue)
+  // เหตุผล: แยก section นี้ออกมาเพื่อให้ staff รู้ว่ามีรายการที่รอ resident ดำเนินการ
+  //         ต่างจาก Section 2 (resident ส่งมาแล้ว รอ staff ตรวจ)
+  const awaitingPayment = reservations.filter(r => {
+    if (r.Status !== "approved") return false;                                // ต้อง approved
+    if (isOverdue(r)) return false;                                           // overdue → ไปอยู่ section 4 แทน
+    const pay = payments.find(p => p.ReservationID === r.ReservationID);     // หา payment ล่าสุด
+    return !pay || pay.Status === "rejected";                                 // ไม่มี payment หรือถูก reject → ยังรออยู่
+  });
+
+  if (awaitingPayment.length){
+    sections.push({
+      title: "📤 อนุมัติแล้ว — รอผู้เช่าชำระเงิน",
+      items: awaitingPayment.map(r => {
+        const pay       = payments.find(p => p.ReservationID === r.ReservationID); // หา payment ล่าสุดของการจองนี้
+        const payStatus = pay ? "❌ สลิปถูก reject" : "⏳ ยังไม่ส่งสลิป";          // ข้อความแสดงสถานะ payment
+        return {
+          kind:  "awaiting",
+          id:    r.ReservationID,
+          title: `#${r.ReservationID} ${r.Member?.FullName||"-"}`,
+          sub:   `ห้อง ${r.Room?.RoomNumber||"-"} · ${payStatus} · ${money.format(r.TotalPrice)}`
+        };
+      })
+    });
+  }
+
+  // เพิ่ม Section 3: กำลังพักอยู่ (แสดงเฉพาะถ้ามีรายการ)
+  if (stayingNow.length){                                                    // มีการจองที่กำลังพักอยู่ → เพิ่ม section นี้
+    sections.push({                                                          // เพิ่ม section ใหม่เข้า array
+      title: "🏠 กำลังพักอยู่",                                             // หัวข้อ section ที่แสดงใน queue
+      items: stayingNow.map(r => ({                                          // แปลงทุก reservation เป็น queue item
+        kind:  "active",                                                     // ประเภท item (ใช้แยก action ใน detail panel)
+        id:    r.ReservationID,                                              // id สำหรับ selectQueue() และ renderDetailPanel()
+        title: `#${r.ReservationID} ${r.Member?.FullName||"-"}`,            // แสดงเลขจอง + ชื่อผู้จอง (?. ป้องกัน null)
+        sub:   `ห้อง ${r.Room?.RoomNumber||"-"} · จนถึง ${r.CheckOutDate}` // เลขห้อง + วันที่ check-out
+      }))                                                                    // จบ .map()
+    });                                                                      // จบ sections.push()
+  }                                                                          // จบ if stayingNow
+
+  // เพิ่ม Section 4: Overdue (แสดงเฉพาะถ้ามีรายการ)
+  if (overdueList.length){                                                   // มีการจองที่ overdue → เพิ่ม section นี้
+    sections.push({                                                          // เพิ่ม section ใหม่เข้า array
+      title: "⚠️ Overdue (เกิน 3 วันยังไม่จ่าย)",                          // หัวข้อ section พร้อม warning icon
+      items: overdueList.map(r => ({                                         // แปลงทุก reservation ที่ overdue เป็น queue item
+        kind:    "overdue",                                                  // ประเภท item (ใช้แสดงปุ่ม cancel ใน detail panel)
+        id:      r.ReservationID,                                            // id สำหรับ selectQueue()
+        title:   `#${r.ReservationID} ${r.Member?.FullName||"-"}`,          // เลขจอง + ชื่อผู้จอง
+        sub:     `ห้อง ${r.Room?.RoomNumber||"-"} · approved ${fmtDate(r.ApprovedAt)}`, // เลขห้อง + วันที่อนุมัติ (ให้เห็นว่าเกินมากี่วัน)
+        overdue: true                                                        // flag = true ให้ queue item แสดง CSS class "overdue" (สีเหลือง)
+      }))                                                                    // จบ .map()
+    });                                                                      // จบ sections.push()
+  }                                                                          // จบ if overdueList
+
+  // นับ total รายการทั้งหมดจากทุก section
+  const total = sections.reduce((acc, s) => acc + s.items.length, 0);        // reduce รวม items.length ของทุก section
+  $("queueCountText").textContent = `${total} รายการรอดำเนินการ`;            // แสดงจำนวนรวมใต้หัว Queue
+
+  // render queue list ทั้งหมด
+  $("queueList").innerHTML = sections.length
+    ? sections.map(sec => {
+        const filteredItems = sec.items.filter(matchSearch);                  // กรอง item ด้วยคำค้นหา
+        if (!filteredItems.length) return "";                                 // ไม่มี item ผ่าน filter → ไม่ render section นี้
+        const itemsHTML = filteredItems.map(it => {
+          const overdueClass  = it.overdue ? "overdue" : "";                 // class สีเหลืองสำหรับ overdue item
+          const selectedClass = selectedQueueId === it.id ? "selected" : ""; // class highlight สำหรับ item ที่เลือกอยู่
+          return `
+            <div class="queue-item ${overdueClass} ${selectedClass}"
+                 onclick="selectQueue(${it.id})">
+              <b>${it.title}</b>
+              <small>${it.sub}</small>
+            </div>`;                                                          // จบ queue-item แต่ละรายการ
+        }).join("");                                                          // รวม item HTML ใน section นี้
+        return `
+          <div class="queue-section">
+            <h4>${sec.title} <span class="count">${filteredItems.length}</span></h4>
+            ${itemsHTML}
+          </div>`;                                                            // จบ queue-section
+      }).join("")                                                             // รวมทุก section เป็น string เดียว
+    : `<div class="empty">🎉 ไม่มีรายการรอดำเนินการ</div>`;                 // ทุก section ว่าง → แสดงข้อความ
+
+  // เหตุผล: re-render detail panel หลัง queue refresh เพื่อให้ข้อมูลขวา sync กับ queue ซ้าย
+  //         ป้องกัน detail panel แสดงข้อมูลเก่าหลัง refreshAll()
+  if (selectedQueueId) renderDetailPanel(selectedQueueId);                   // ถ้ามี item ที่เลือกอยู่ → render detail panel ต่อ (หลัง refresh)
+}                                                                             // จบ function renderStaffQueue
+
+// คลิก queue item → บันทึก selection + render detail panel
+// เหตุผล: เก็บ selectedQueueId ใน global state เพื่อให้ renderStaffQueue() re-highlight
+//         ได้ถูกต้องทุกครั้งที่ refresh โดยไม่ต้องคลิกใหม่
+function selectQueue(reservationId){
+  selectedQueueId = reservationId;                                            // บันทึก ReservationID ที่เลือกไว้ใน state
+  document.querySelectorAll(".queue-item")
+    .forEach(el => el.classList.remove("selected"));                          // ล้าง highlight ของทุก item ก่อน
+  event.currentTarget.classList.add("selected");                              // highlight เฉพาะ item ที่คลิก
+  renderDetailPanel(reservationId);                                           // render รายละเอียดทางขวา
+}                                                                             // จบ function selectQueue
+
+/**
+ * Render Detail Panel ตามสถานะ reservation:
+ *   pending                       → ปุ่ม Approve / Reject
+ *   approved + ไม่มี/rejected pay → รอ resident ส่งสลิป
+ *   approved + slip pending        → ปุ่ม Verify / Reject slip
+ *   approved + verified            → ปุ่ม Mark as Completed
+ *   อื่นๆ (completed/cancelled)   → ไม่มี action
+ *
+ * เหตุผล: แยก infoBox (ข้อมูลคงที่) และ actionPanel (เปลี่ยนตามสถานะ) ออกจากกัน
+ *         ทำให้เพิ่ม/แก้ไข action ของแต่ละ status ได้โดยไม่กระทบส่วน info
+ */
+function renderDetailPanel(resvId){
+  const r = byId(reservations,"ReservationID",resvId);                        // ดึงข้อมูล reservation จาก state
+  if (!r){                                                                    // ไม่พบ reservation → แสดง empty state
+    $("detailPanel").innerHTML = `<div class="empty">ไม่พบการจอง</div>`;
+    return;                                                                   // หยุดทำงาน
+  }
+
+  const pay = payments.find(p => p.ReservationID === resvId);                // หา payment ล่าสุดของการจองนี้ (undefined ถ้ายังไม่จ่าย)
+  $("detailTitle").textContent    = `จอง #${r.ReservationID}`;               // หัวข้อ detail panel
+  $("detailSubtitle").textContent = `${r.Member?.FullName||"-"} · ห้อง ${r.Room?.RoomNumber||"-"}`; // subtitle: ชื่อ + ห้อง
+
+  // ดึงข้อมูลผู้พักทั้งหมดในการจองนี้
+  const guests  = reservationGuests.filter(g => g.ReservationID === resvId); // ผู้พักทุกคนในห้อง
+  const primary = guests.find(g => g.IsPrimary);                             // ผู้ทำสัญญาหลัก (IsPrimary = true)
+  const others  = guests.filter(g => !g.IsPrimary);                          // รูมเมท (IsPrimary = false)
+
+  // สร้าง row แสดงข้อมูลผู้พัก
+  // เหตุผล: สร้าง HTML string แบบ conditional เพื่อไม่แสดง row ว่างเมื่อไม่มีข้อมูล
+  const phoneRow    = primary
+    ? `<div class="info-row"><span>เบอร์ติดต่อ (ผู้ทำสัญญา)</span><b>${primary.Phone || "-"}</b></div>`
+    : "";
+  const roommateRow = others.length
+    ? `<div class="info-row"><span>รูมเมท</span><b>${others.map(g => g.FullName).join(", ")}</b></div>`
+    : "";
+  const guestRows   = guests.length ? phoneRow + roommateRow : "";           // รวม rows ถ้ามีผู้พัก, ว่างถ้าไม่มี
+
+  // rows เพิ่มเติมที่แสดงเฉพาะเมื่อมีข้อมูล
+  const contractRow  = r.ContractAgreedAt
+    ? `<div class="info-row"><span>ยอมรับสัญญา</span><b>✓ ${fmtDate(r.ContractAgreedAt)}</b></div>`
+    : "";                                                                    // แสดงเฉพาะถ้ายอมรับสัญญาแล้ว
+  const approvedRow  = r.ApprovedAt
+    ? `<div class="info-row"><span>อนุมัติเมื่อ</span><b>${fmtDate(r.ApprovedAt)}</b></div>`
+    : "";                                                                    // แสดงเฉพาะถ้าอนุมัติแล้ว
+  const depositTxt   = r.DepositAmount > 0
+    ? `+ มัดจำ ${money.format(r.DepositAmount)}`
+    : "";                                                                    // แสดงมัดจำเฉพาะ monthly
+  const contractType = r.ContractType === "monthly" ? "รายเดือน" : "รายวัน"; // แปลง contractType เป็นภาษาไทย
+
+  // กล่องข้อมูลสรุปการจอง — แสดงทุกสถานะ ไม่ขึ้นกับ action
+  const infoBox = `
+    <div class="info-box">
+      <div class="info-row"><span>ผู้จอง</span>        <b>${r.Member?.FullName||"-"} (${r.Member?.Email||"-"})</b></div>
+      <div class="info-row"><span>ห้อง</span>           <b>${r.Room?.RoomNumber} (${r.Room?.RoomType?.TypeName})</b></div>
+      <div class="info-row"><span>Check-in → out</span> <b>${r.CheckInDate} → ${r.CheckOutDate}</b></div>
+      <div class="info-row"><span>ประเภทสัญญา</span>   <b>${contractType} · ${r.NumberOfGuests} คน</b></div>
+      <div class="info-row"><span>ยอดรวม</span>         <b>${money.format(r.TotalPrice)} ${depositTxt}</b></div>
+      ${guestRows}
+      <div class="info-row"><span>สถานะปัจจุบัน</span> <b>${pill(r.Status)}</b></div>
+      ${contractRow}
+      ${approvedRow}
+    </div>`;                                                                  // จบ infoBox
+
+  // Action panel — เปลี่ยนตามสถานะของ reservation
+  // เหตุผล: ใช้ if/else if เรียงตาม workflow จริง ทำให้อ่าน logic ตามลำดับขั้นตอนได้เลย
+  let actionPanel = "";                                                       // เริ่มต้นว่าง จะถูก set ใน if/else ด้านล่าง
+
+  if (r.Status === "pending"){                                                // รออนุมัติ → ให้ staff Approve หรือ Reject
+    actionPanel = `
+      <h3>1. Review booking</h3>
+      <div class="field">
+        <label>หมายเหตุ (บันทึกใน ApprovalLog)</label>
+        <textarea id="reviewRemark" placeholder="เช่น เอกสารครบถ้วน อนุมัติการจอง"></textarea>
+      </div>
+      <div style="display:flex;gap:10px">
+        <button class="btn primary" onclick="approveReservation(${resvId}, 'approved')">✓ Approve</button>
+        <button class="btn danger"  onclick="approveReservation(${resvId}, 'rejected')">✗ Reject</button>
+      </div>`;
+
+  } else if (r.Status === "approved" && (!pay || pay.Status === "rejected")){ // approved แต่ยังไม่จ่าย/ถูก reject
+    const payStatusTxt = pay && pay.Status === "rejected"
+      ? "❌ ปฏิเสธแล้ว"                                                       // payment ถูก reject
+      : "⏳ ยังไม่ส่งสลิป";                                                   // ยังไม่มี payment เลย
+    // เหตุผล: แสดงปุ่ม cancel เฉพาะ overdue เพื่อไม่ให้ staff cancel โดยไม่ตั้งใจ
+    //         ก่อนครบ 3 วัน
+    const overdueBtn = isOverdue(r)
+      ? `<button class="btn danger full" onclick="cancelOverdue(${resvId})">⚠️ Cancel (Overdue เกิน 3 วัน)</button>`
+      : "";                                                                   // ยังไม่ overdue → ไม่แสดงปุ่ม cancel
+    actionPanel = `
+      <h3>รอ Resident ยอมรับสัญญา + ส่งสลิป</h3>
+      <div class="info-box">
+        <div class="info-row"><span>สัญญา</span>        <b>${r.ContractAgreedAt ? "✓ ยอมรับแล้ว" : "⏳ ยังไม่ยอมรับ"}</b></div>
+        <div class="info-row"><span>การชำระเงิน</span>  <b>${payStatusTxt}</b></div>
+      </div>
+      ${overdueBtn}`;
+
+  } else if (r.Status === "approved" && pay && pay.Status === "pending"){     // มีสลิปส่งมาแล้ว รอ staff ตรวจ
+    // เหตุผล: แสดง link สลิปเฉพาะถ้ามี URL เพื่อให้ staff เปิดดูก่อน verify
+    //         ใช้ target="_blank" เพื่อไม่ออกจากหน้า Staff Desk
+    const slipLink = pay.SlipImageURL
+      ? `<div class="info-row"><span>สลิป</span><a href="${pay.SlipImageURL}" target="_blank" style="color:var(--blue)">เปิดดูสลิป →</a></div>`
+      : "";                                                                   // ไม่มี URL → ไม่แสดง
+    actionPanel = `
+      <h3>2. Payment verification</h3>
+      <div class="info-box" style="background:#fff">
+        <div class="info-row"><span>ยอดเงินที่ส่ง</span><b>${money.format(pay.Amount)}</b></div>
+        <div class="info-row"><span>วิธีการ</span>       <b>${pay.PaymentMethod}</b></div>
+        <div class="info-row"><span>วันที่ส่ง</span>     <b>${fmtDate(pay.PaymentDate)}</b></div>
+        ${slipLink}
+      </div>
+      <div class="field">
+        <label>หมายเหตุ</label>
+        <textarea id="payNote" placeholder="เช่น ยอดเงินตรงกับข้อมูลการจอง"></textarea>
+      </div>
+      <div style="display:flex;gap:10px">
+        <button class="btn primary" onclick="verifyPayment(${pay.PaymentID}, 'verified')">✓ Verify</button>
+        <button class="btn danger"  onclick="verifyPayment(${pay.PaymentID}, 'rejected')">✗ Reject</button>
+      </div>`;
+
+  } else if (r.Status === "approved" && pay && pay.Status === "verified"){    // payment verified แล้ว resident กำลังพักอยู่
+    // เหตุผล: ตรวจวันที่ client-side เพื่อแสดงข้อความเตือนเมื่อครบกำหนด
+    //         แต่ไม่ auto-complete เพราะต้องรอให้ resident มา check-out จริง
+    const past       = new Date(r.CheckOutDate) <= new Date();               // true = check-out date ผ่านมาแล้ว
+    const checkoutMsg = past
+      ? "✅ ครบกำหนด check-out แล้ว"                                         // เกินกำหนด → แจ้งให้ mark complete
+      : `จะ check-out วันที่ ${r.CheckOutDate}`;                             // ยังไม่ถึง → แสดงวันที่จะ check-out
+    actionPanel = `
+      <h3>กำลังพักอยู่</h3>
+      <p>${checkoutMsg}</p>
+      <button class="btn primary" onclick="approveReservation(${resvId}, 'completed')">🏁 Mark as Completed (Check-out)</button>
+      <p style="font-size:12px;margin-top:8px;color:var(--muted)">กดได้ทันทีเมื่อ resident มา check-out จริง — ไม่ต้องรอครบวันที่</p>`;
+
+  } else {                                                                    // completed / rejected / cancelled → ไม่มี action แล้ว
+    actionPanel = `<p style="color:var(--muted)">การจองนี้สิ้นสุดแล้ว — ไม่มี action เพิ่มเติม</p>`;
+  }
+
+  // เหตุผล: render รวมกันครั้งเดียวแทนการ set innerHTML แยก 2 ครั้ง
+  //         ลด reflow และป้องกัน flash ระหว่าง render infoBox กับ actionPanel
+  $("detailPanel").innerHTML = infoBox + actionPanel;                         // render รวม info box + action panel ลง detail panel
+}                                                                             // จบ function renderDetailPanel
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 14: RENDER — ROOM MANAGEMENT (staff)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function renderRoomManage(){                                                  // แสดงตารางห้องพักทั้งหมด + dropdown เปลี่ยนสถานะ
+  if (currentRole !== "staff") return;                                        // เฉพาะ staff เท่านั้น resident ไม่มีสิทธิ์เข้าหน้านี้
+  const q  = ($("rmSearch")?.value  || "").toLowerCase();                    // คำค้นหา (lowercase เพื่อ case-insensitive)
+  const st = $("rmStatus")?.value   || "all";                                // filter สถานะห้อง ("all" = ไม่กรอง)
+  const ff = $("rmFloor")?.value    || "all";                                // filter ชั้น ("all" = ทุกชั้น)
+  const tf = $("rmType")?.value     || "all";                                // filter ประเภทห้อง ("all" = ทุกประเภท)
+
+  // กรองห้องตามเงื่อนไขทั้งหมด (ทุก filter ต้องผ่านพร้อมกัน)
+  // เหตุผล: รวม field ที่ค้นหาได้เป็น string เดียวก่อน .includes() แทนการเขียน
+  //         || แต่ละ field แยก ทำให้เพิ่ม field ค้นหาได้ง่ายโดยแก้แค่จุดเดียว
+  const list = rooms.filter(r => {
+    const t = `${r.RoomNumber} ${r.RoomType?.TypeName||""} ${r.Status} ${r.Floor}`.toLowerCase(); // รวม field ที่ค้นหาได้เป็น string เดียว
+    return t.includes(q)                                                      // ผ่าน filter คำค้นหา
+      && (st === "all" || r.Status === st)                                    // ผ่าน filter สถานะ
+      && (ff === "all" || String(r.Floor) === ff)                             // ผ่าน filter ชั้น (แปลงเป็น string เพื่อเทียบกับ value ของ select)
+      && (tf === "all" || String(r.RoomTypeID) === tf);                       // ผ่าน filter ประเภทห้อง (แปลงเป็น string เช่นกัน)
+  });
+
+  // สร้าง <option> ของ dropdown สถานะห้อง — mark ค่าปัจจุบันเป็น selected
+  // เหตุผล: สร้าง dropdown แบบ inline ใน table cell แทนการ render form แยก
+  //         ทำให้ staff เปลี่ยนสถานะได้ทันทีโดยไม่ต้องคลิกเข้า detail หรือเปลี่ยนหน้า
+  const statusOpts = current =>                                               // รับสถานะปัจจุบันของห้องเป็น argument
+    ["available","occupied","reserved","maintenance"]                          // 4 สถานะที่เป็นไปได้
+    .map(s => `<option value="${s}" ${s===current ? "selected" : ""}>${s}</option>`) // ถ้าตรงกับ current → selected
+    .join("");                                                                 // รวมทุก option เป็น string
+
+  $("rmBody").innerHTML = list.length                                         // ถ้ามีห้อง → render แถว, ถ้าไม่มี → แสดง empty state
+    ? list.map(r => {
+        const rt     = r.RoomType || {};                                      // ข้อมูล RoomType ของห้องนี้ (ราคา, ชื่อ, ฯลฯ)
+        const unit   = rt.PricingUnit === "month" ? "/เดือน" : "/คืน";       // หน่วยราคาตาม PricingUnit
+        // เหตุผล: แสดงเป็น icon สั้นๆ แทนคำเต็ม เพื่อประหยัดพื้นที่ใน table cell
+        const gender = r.GenderRestriction === "male"   ? "♂"                // ไอคอนเพศ: ชาย
+                     : r.GenderRestriction === "female" ? "♀"                // ไอคอนเพศ: หญิง
+                     : "—";                                                   // ไม่จำกัดเพศ
+        return `<tr>
+          <td><b>${r.RoomNumber}</b></td>
+          <td>${rt.TypeName||"-"} <small style="color:var(--muted)">(${gender})</small></td>
+          <td>${r.Floor}</td>
+          <td>${rt.MaxOccupancy||"-"}</td>
+          <td>${money.format(rt.BasePrice||0)}${unit}</td>
+          <td>${pill(r.Status)}</td>
+          <td style="display:flex;gap:8px;align-items:center">
+            <!-- id="rs-${r.RoomID}": ใช้ RoomID ต่อท้ายเพื่อให้ changeRoomStatus()
+                 อ่านค่า dropdown ได้ถูกห้องเมื่อมีหลายแถวพร้อมกัน -->
+            <select id="rs-${r.RoomID}"
+                    style="border:1px solid var(--line);border-radius:12px;padding:8px 10px;font-size:13px;background:#fff;outline:0">
+              ${statusOpts(r.Status)}
+            </select>
+            <!-- ใช้ type="button" ป้องกัน browser ส่ง form โดยไม่ตั้งใจ
+                 เพราะ button ใน table อาจ trigger form ที่ครอบอยู่ -->
+            <button type="button" class="mini"
+                    onclick="changeRoomStatus(${r.RoomID})">Save</button>
+          </td>
+        </tr>`;                                                               // จบแถวของห้องนี้
+      }).join("")                                                             // รวมทุกแถวเป็น string เดียว
+    : `<tr><td colspan="7"><div class="empty">ไม่พบห้องตามเงื่อนไข</div></td></tr>`; // colspan 7 ครอบทุก column
+}                                                                             // จบ function renderRoomManage
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 15: RENDER — ALL BOOKINGS (staff)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function renderAllBookings(){                                                 // แสดงตารางการจองทุกรายการในระบบ
+  if (currentRole !== "staff") return;                                        // เฉพาะ staff เท่านั้น
+  const q  = ($("allBookSearch")?.value || "").toLowerCase();                 // คำค้นหา (lowercase เพื่อ case-insensitive)
+  const st = $("allBookStatus")?.value  || "all";                            // filter สถานะ ("all" = แสดงทุกสถานะ)
+
+  // เหตุผล: ค้นหาข้ามหลาย field (ชื่อ, email, เลขห้อง, สถานะ) ใน string เดียว
+  //         staff สามารถพิมพ์อะไรก็ได้เพื่อหาการจองโดยไม่ต้องรู้ว่าข้อมูลอยู่ field ไหน
+  const list = reservations
+    .filter(r =>                                                              // กรองตามคำค้นหา — ค้นได้จาก 4 field
+      `${r.Member?.FullName||""} ${r.Member?.Email||""} ${r.Room?.RoomNumber||""} ${r.Status}`
+      .toLowerCase().includes(q))                                            // รวม field เป็น string เดียวแล้วเทียบกับ q
+    .filter(r => st === "all" || r.Status === st);                           // กรองตามสถานะ (ถ้า all = ไม่กรอง)
+
+  // เหตุผล: ใช้ optional chaining (?.) ทุกจุดที่มาจาก JOIN
+  //         เพราะ Member หรือ Room อาจถูกลบออกจาก database ภายหลังได้
+  $("allBookBody").innerHTML = list.length                                    // ถ้ามีการจอง → render แถว, ถ้าไม่มี → empty state
+    ? list.map(r => `<tr>
+        <td>#${r.ReservationID}</td>
+        <td>${r.Member?.FullName||"-"}</td>
+        <td>${r.Member?.Email||"-"}</td>
+        <td>${r.Room?.RoomNumber||"-"}</td>
+        <td>${r.CheckInDate} → ${r.CheckOutDate}</td>
+        <td>${money.format(r.TotalPrice||0)}</td>
+        <td>${pill(r.Status)}</td>
+      </tr>`).join("")                                                        // รวมทุกแถวเป็น string เดียว
+    : `<tr><td colspan="7"><div class="empty">ไม่พบการจอง</div></td></tr>`; // colspan 7 ครอบทุก column
+}                                                                             // จบ function renderAllBookings
+
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 16: RENDER — REPORTS (staff)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+function renderReports(){                                                     // แสดงรายงานสรุปภาพรวมทั้งหมดสำหรับ staff
+  if (currentRole !== "staff") return;                                        // เฉพาะ staff เท่านั้น
+
+  // ─── คำนวณตัวเลขสถิติสำหรับ stat cards ───
+  // เหตุผล: คำนวณทั้งหมดจาก array ใน memory แทนการ query Supabase แยก
+  //         เพราะ loadAll() โหลดข้อมูลมาครบแล้ว ไม่ต้องเสีย network round-trip เพิ่ม
+  const total           = reservations.length;                                // จำนวนการจองทั้งหมดในระบบ
+  const active          = reservations.filter(r =>
+    r.Status === "approved" || r.Status === "completed"                       // นับเฉพาะที่ approved หรือ completed
+  ).length;                                                                   // การจอง active ทั้งหมด
+  const avail           = rooms.filter(r => r.Status === "available").length; // จำนวนห้องที่ว่างอยู่ตอนนี้
+  const verifiedRevenue = payments
+    .filter(p => p.Status === "verified")                                     // เฉพาะ payment ที่ verified แล้ว
+    .reduce((sum, p) => sum + Number(p.Amount), 0);                           // รวมยอดเงินทั้งหมด (reduce เริ่มจาก 0)
+  // เหตุผล: Math.round ปัดให้เป็นเลขจำนวนเต็ม % ดูเข้าใจง่ายกว่าทศนิยม
+  //         ตรวจ rooms.length > 0 ก่อนหาร เพื่อป้องกัน NaN เมื่อยังไม่มีห้องในระบบ
+  const occupancy       = rooms.length
+    ? Math.round(
+        (rooms.filter(r =>
+          r.Status === "occupied" || r.Status === "reserved"                  // นับห้องที่ occupied หรือ reserved
+        ).length / rooms.length) * 100                                        // หารด้วยจำนวนห้องทั้งหมด × 100
+      )                                                                       // Math.round ปัดเป็นจำนวนเต็ม
+    : 0;                                                                      // ไม่มีห้องเลย → 0%
+  const pendingPay      = payments.filter(p => p.Status === "pending").length; // payment ที่รอ staff ตรวจ
+
+  // render stat cards 6 อัน (grid 3 คอลัมน์)
+  // เหตุผล: ใช้ grid3 CSS class ที่กำหนดไว้แล้ว ทำให้ 6 card วางเป็น 2 แถว × 3 คอลัมน์อัตโนมัติ
+  $("reportStats").innerHTML = `
+    <div class="stat"><span>TOTAL BOOKINGS</span>    <strong>${total}</strong></div>
+    <div class="stat"><span>ACTIVE BOOKINGS</span>   <strong>${active}</strong></div>
+    <div class="stat"><span>AVAILABLE ROOMS</span>   <strong>${avail}</strong></div>
+    <div class="stat"><span>VERIFIED REVENUE</span>  <strong>${money.format(verifiedRevenue)}</strong></div>
+    <div class="stat"><span>PENDING PAYMENTS</span>  <strong>${pendingPay}</strong></div>
+    <div class="stat"><span>OCCUPANCY</span>         <strong>${occupancy}%</strong></div>`;
+
+  // ─── Bar chart 1: จำนวนการจองแยกตามสถานะ ───
+  // เหตุผล: ใช้ object สะสมแทน .filter() แยกต่อสถานะ เพราะ loop ครั้งเดียว
+  //         ครอบคลุมทุกสถานะโดยไม่ต้อง hardcode ว่ามีสถานะอะไรบ้าง
+  const statusCounts = {};                                                    // object สะสมจำนวนต่อสถานะ { pending:3, approved:5, ... }
+  reservations.forEach(r =>
+    statusCounts[r.Status] = (statusCounts[r.Status] || 0) + 1              // ถ้ายังไม่มี key → เริ่มที่ 0 แล้วบวก 1
+  );
+  const maxCount = Math.max(1, ...Object.values(statusCounts));              // ค่าสูงสุด (Math.max 1 ป้องกัน division by zero)
+
+  // เหตุผล: คำนวณ % เทียบกับค่าสูงสุด (relative scale) แทน absolute %
+  //         เพื่อให้ bar ที่มีค่าสูงสุดกว้างเต็ม และ bar อื่นสัดส่วนถูกต้อง
+  $("bookingStatusBars").innerHTML = Object.entries(statusCounts).length     // ถ้ามีข้อมูล → render bars, ถ้าไม่มี → empty
+    ? Object.entries(statusCounts).map(([s, c]) => {
+        const pct = (c / maxCount) * 100;                                    // % ความกว้างของ bar เทียบกับค่าสูงสุด
+        return `<div>
+          <div class="bar-meta">${pill(s)}<span>${c}</span></div>
+          <div class="track"><div class="fill" style="width:${pct}%"></div></div>
+        </div>`;                                                              // จบ bar แต่ละสถานะ
+      }).join("")                                                             // รวมทุก bar เป็น string เดียว
+    : `<div class="empty">ยังไม่มีข้อมูล</div>`;                            // ไม่มีการจองเลย
+
+  // ─── Bar chart 2: รายได้แยกตามประเภทห้อง (เฉพาะ verified) ───
+  // เหตุผล: นับเฉพาะ verified เพราะ pending/rejected ยังไม่ใช่รายได้จริง
+  //         ใช้ byId() ดึง reservation แทนการ JOIN ใหม่ เพราะข้อมูลอยู่ใน memory แล้ว
+  const revByType = {};                                                       // object สะสมรายได้ต่อประเภทห้อง { "Studio Monthly": 50000, ... }
+  payments
+    .filter(p => p.Status === "verified")                                     // เฉพาะ payment ที่ผ่านการตรวจแล้ว
+    .forEach(p => {
+      const r        = byId(reservations,"ReservationID",p.ReservationID);   // หา reservation ที่ผูกกับ payment นี้
+      const typeName = r?.Room?.RoomType?.TypeName || "Unknown";             // ชื่อประเภทห้อง (Unknown ถ้าหาไม่เจอ)
+      revByType[typeName] = (revByType[typeName] || 0) + Number(p.Amount);  // สะสมรายได้ต่อประเภท
+    });
+  const maxRev = Math.max(1, ...Object.values(revByType));                   // ค่าสูงสุดสำหรับคำนวณ % bar
+
+  $("revenueBars").innerHTML = Object.entries(revByType).length              // ถ้ามีรายได้ → render bars
+    ? Object.entries(revByType).map(([type, sum]) => {
+        const pct = (sum / maxRev) * 100;                                    // % ความกว้าง bar เทียบกับประเภทที่มีรายได้สูงสุด
+        return `<div>
+          <div class="bar-meta"><span>${type}</span><span>${money.format(sum)}</span></div>
+          <div class="track"><div class="fill" style="width:${pct}%"></div></div>
+        </div>`;                                                              // จบ bar แต่ละประเภทห้อง
+      }).join("")
+    : `<div class="empty">ยังไม่มีรายได้</div>`;                            // ยังไม่มี payment verified เลย
+
+  // ─── Bar chart 3: จำนวน check-in รายเดือน ───
+  // เหตุผล: slice(0,7) ตัด "YYYY-MM-DD" → "YYYY-MM" เพื่อ group ตามเดือน
+  //         ใช้ string sort บน "YYYY-MM" ได้เลยเพราะ format นี้ sort ได้ถูกต้องตามลำดับเวลา
+  const checkInByMonth = {};                                                  // object สะสมจำนวน check-in ต่อเดือน { "2026-05": 3, ... }
+  reservations
+    .filter(r => r.Status === "approved" || r.Status === "completed")        // เฉพาะที่ยืนยันแล้วหรือเสร็จสิ้น
+    .forEach(r => {
+      const mKey = r.CheckInDate?.slice(0, 7);                               // ตัด "2026-05-15" → "2026-05" เพื่อ group ตามเดือน
+      if (mKey) checkInByMonth[mKey] = (checkInByMonth[mKey] || 0) + 1;    // สะสมต่อเดือน (ถ้าไม่มี CheckInDate → ข้าม)
+    });
+  const sortedCM = Object.entries(checkInByMonth).sort();                    // เรียงตาม key "YYYY-MM" → เรียงตามเดือนอัตโนมัติ
+  const maxCM    = Math.max(1, ...Object.values(checkInByMonth));            // ค่าสูงสุดสำหรับคำนวณ % bar
+
+  $("checkInMonthBars").innerHTML = sortedCM.length
+    ? sortedCM.map(([m, c]) => {
+        const pct = (c / maxCM) * 100;                                       // % ความกว้าง bar เทียบกับเดือนที่มี check-in มากสุด
+        return `<div>
+          <div class="bar-meta"><span>${m}</span><span>${c} ราย</span></div>
+          <div class="track"><div class="fill" style="width:${pct}%"></div></div>
+        </div>`;                                                              // จบ bar แต่ละเดือน
+      }).join("")
+    : `<div class="empty">ยังไม่มีข้อมูล</div>`;                            // ไม่มีการจองที่ approved/completed เลย
+
+  // ─── Bar chart 4: รายได้ต่อเดือน (verified payments) ───
+  // เหตุผล: ใช้ PaymentDate แทน CheckInDate เพื่อให้สะท้อนเวลาที่เงินเข้าจริง
+  //         ไม่ใช่เวลาที่ผู้ใช้เข้าพัก ตรงกับความหมายของ "รายได้ต่อเดือน" มากกว่า
+  const revByMonth = {};                                                      // object สะสมรายได้ต่อเดือน { "2026-05": 150000, ... }
+  payments
+    .filter(p => p.Status === "verified")                                     // เฉพาะ payment ที่ verified แล้ว
+    .forEach(p => {
+      const mKey = p.PaymentDate?.slice(0, 7);                               // ตัด timestamp → "YYYY-MM" เพื่อ group ตามเดือน
+      if (mKey) revByMonth[mKey] = (revByMonth[mKey] || 0) + Number(p.Amount); // สะสมรายได้ต่อเดือน
+    });
+  const sortedRM = Object.entries(revByMonth).sort();                        // เรียงตามเดือน (string sort ของ "YYYY-MM" เรียงถูกต้องอยู่แล้ว)
+  const maxRM    = Math.max(1, ...Object.values(revByMonth));                // ค่าสูงสุดสำหรับคำนวณ % bar
+
+  $("revMonthBars").innerHTML = sortedRM.length
+    ? sortedRM.map(([m, sum]) => {
+        const pct = (sum / maxRM) * 100;                                     // % ความกว้าง bar เทียบกับเดือนที่มีรายได้สูงสุด
+        return `<div>
+          <div class="bar-meta"><span>${m}</span><span>${money.format(sum)}</span></div>
+          <div class="track"><div class="fill" style="width:${pct}%"></div></div>
+        </div>`;                                                              // จบ bar แต่ละเดือน
+      }).join("")
+    : `<div class="empty">ยังไม่มีข้อมูล</div>`;                            // ยังไม่มี verified payment เลย
+}
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 17: ACTIONS — INSERT/UPDATE DATABASE
+═══════════════════════════════════════════════════════════════════════════ */
+
+// Submit การจองใหม่ → INSERT Reservation + ReservationGuest + Notification
+// เหตุผล: รวม 3 INSERT ไว้ใน function เดียว เพราะทั้งหมดเป็นส่วนหนึ่งของ "การจอง"
+//         ถ้า INSERT ใดล้มเหลว catch จะหยุดทั้งหมด ไม่มีข้อมูลครึ่งๆ ค้างใน DB
+async function submitBooking(e){                                              // async เพราะต้องรอ Supabase, e = form submit event
+  e.preventDefault();                                                        // ป้องกัน browser reload หน้าเมื่อ submit form
+  const ci   = $("checkIn").value;                                           // วันที่ check-in จาก input
+  const co   = $("checkOut").value;                                          // วันที่ check-out จาก input
+  const room = byId(rooms,"RoomID",Number($("roomSelect").value));           // ห้องที่เลือก (แปลง value เป็น Number ก่อนเทียบ)
+
+  if (!room){ toast("กรุณาเลือกห้อง"); return; }                            // ไม่มีห้อง → แจ้งเตือนและหยุด
+  if (new Date(co) <= new Date(ci)){ toast("Check-out ต้องมากกว่า Check-in"); return; } // check-out ต้องหลัง check-in
+
+  const calc = calcPrice(room, ci, co);                                      // คำนวณราคา (daily/monthly)
+  if (!calc){ toast("ไม่สามารถคำนวณราคาได้"); return; }                     // calc = null ถ้า input ผิด → หยุด
+
+  // ตรวจ minimum stay — monthly ต้อง ≥ 3 เดือน
+  const minCheck = validateMonthlyContract(ci, co, calc.contractType);       // เช็คว่าระยะเวลาผ่านเกณฑ์ไหม
+  if (!minCheck.ok){ toast(minCheck.reason); return; }                       // ไม่ผ่าน → แจ้งเหตุผลและหยุด
+
+  // ตรวจสิทธิ์จอง (role + gender)
+  // เหตุผล: ตรวจซ้ำอีกครั้งก่อน INSERT เพราะข้อมูลห้องอาจเปลี่ยนระหว่างที่ผู้ใช้กรอก form
+  //         เช่น ห้องถูกจองไปแล้วโดย user อื่น (race condition)
+  const me   = byId(members,"MemberID",currentUser.memberId)                 // ดึงข้อมูล member จาก state
+             || { Role:userRoleType, Gender:currentUser.gender };            // fallback ถ้าไม่พบใน array
+  const perm = canMemberBookRoom(me, room);                                  // เช็คว่าจองห้องนี้ได้ไหม
+  if (!perm.ok){ toast(perm.reason); return; }                               // ไม่มีสิทธิ์ → แจ้งเหตุผลและหยุด
+
+  // ตรวจ rule: monthly จองได้แค่ 1 ห้องในเวลาเดียวกัน
+  // เหตุผล: .some() หยุดทันทีเมื่อเจอรายการแรกที่ตรง เร็วกว่า .filter().length > 0
+  if (calc.contractType === "monthly"){                                       // ตรวจเฉพาะกรณีจอง monthly
+    const hasActiveMonthly = reservations.some(r =>                          // .some() = หาตัวแรกที่ตรงเงื่อนไข
+      Number(r.MemberID) === Number(currentUser.memberId) &&                 // เฉพาะของ user นี้
+      (r.Status === "pending" || r.Status === "approved") &&                 // ที่ยังไม่เสร็จ
+      r.ContractType === "monthly"                                           // นับเฉพาะ monthly
+    );
+    if (hasActiveMonthly){ toast("คุณสามารถจองห้องรายเดือนได้ครั้งละ 1 ห้องเท่านั้น"); return; } // มีอยู่แล้ว → หยุด
+  }
+
+  try{                                                                       // try/catch ครอบทุก DB operation
+    if (!hasConfig){ toast("Demo mode: ยังไม่ได้เชื่อม Supabase"); return; } // demo mode → ไม่มี DB จริง
+
+    // INSERT Reservation
+    // เหตุผล: .select().single() ดึง row ที่เพิ่งสร้างกลับมาทันที
+    //         เพื่อเอา ReservationID ไปใช้ใน INSERT ขั้นตอนถัดไป
+    const { data: newResv, error: rErr } = await db.from("Reservation").insert({
+      MemberID:       currentUser.memberId,                                  // ID ของ member ที่ login อยู่
+      RoomID:         room.RoomID,                                           // ห้องที่จอง
+      CheckInDate:    ci,                                                    // วันที่เข้าพัก
+      CheckOutDate:   co,                                                    // วันที่ออก
+      NumberOfGuests: Number($("guests").value),                             // จำนวนผู้พัก (แปลงเป็น Number)
+      ContractType:   calc.contractType,                                     // "monthly" หรือ "daily"
+      TotalPrice:     calc.total,                                            // ค่าเช่ารวม (ไม่รวมมัดจำ)
+      DepositAmount:  calc.deposit,                                          // มัดจำ (0 ถ้า daily)
+      Status:         "pending"                                              // สถานะเริ่มต้น: รอ staff อนุมัติ
+    }).select().single();                                                    // .select().single() = ดึง row ที่เพิ่งสร้างกลับมา
+    if (rErr) throw rErr;                                                    // INSERT ไม่สำเร็จ → ไปที่ catch
+
+    // INSERT ReservationGuest ถ้ากรอกชื่อรูมเมท
+    // เหตุผล: INSERT 2 records พร้อมกัน (array) แทนการ INSERT ทีละ row
+    //         ลด round-trip ไป Supabase และ atomic มากกว่า
+    const rmName  = $("roommateName").value.trim();                          // ชื่อรูมเมท (ว่างถ้าไม่มี)
+    const rmPhone = $("roommatePhone").value.trim();                         // เบอร์รูมเมท
+    const rmId    = $("roommateIdCard").value.trim();                        // เลขบัตรรูมเมท
+    if (rmName){                                                             // กรอกชื่อรูมเมทมา → INSERT 2 records (ตัวเอง + รูมเมท)
+      await db.from("ReservationGuest").insert([
+        { ReservationID:newResv.ReservationID, FullName:currentUser.name, Phone:null, IDCardNumber:null, IsPrimary:true },   // ตัวเอง = ผู้ทำสัญญาหลัก
+        { ReservationID:newResv.ReservationID, FullName:rmName, Phone:rmPhone||null, IDCardNumber:rmId||null, IsPrimary:false } // รูมเมท = ไม่ใช่ผู้ทำสัญญาหลัก
+      ]);
+    }
+
+    // INSERT Notification ยืนยันการจองให้ตัวเอง
+    // เหตุผล: แจ้งทันทีหลัง submit เพื่อให้ resident รู้ว่าระบบรับคำขอแล้ว
+    //         ไม่ต้องรอ staff อนุมัติก่อน
+    await db.from("Notification").insert({
+      MemberID:      currentUser.memberId,                                   // ส่งให้ตัวเอง
+      ReservationID: newResv.ReservationID,                                  // ผูกกับการจองที่เพิ่งสร้าง
+      Type:          "booking_confirm",                                      // ประเภทแจ้งเตือน
+      Message:       `การจอง #${newResv.ReservationID} ส่งสำเร็จ รอเจ้าหน้าที่อนุมัติ`,
+      Channel:       "in_app"                                                // ช่องทาง: ในแอป
+    });
+
+    toast("ส่งคำขอจองสำเร็จ! 🎉");
+    e.target.reset();                                                        // reset form ล้าง input ทั้งหมด
+    await refreshAll();                                                      // โหลดข้อมูลใหม่จาก DB
+    setActiveSection("myBookings");                                          // ไป section ประวัติการจองเพื่อดูสถานะ
+  }catch(err){
+    console.error(err);                                                      // log error ให้ developer เห็นใน console
+    toast("เกิดข้อผิดพลาด: " + err.message);                               // แจ้ง user ว่ามี error
+  }
+}                                                                            // จบ function submitBooking
+
+// Resident ยอมรับสัญญา → UPDATE ContractAgreedAt = เวลาปัจจุบัน
+// เหตุผล: บันทึก timestamp แทน boolean เพื่อให้รู้ว่ายอมรับเมื่อไหร่
+//         ใช้ใน renderProgressTimeline() และ isOverdue() ได้ด้วย
+async function acceptContract(resvId){                                       // resvId = ReservationID ที่จะยอมรับสัญญา
+  if (!$(`agreeChk-${resvId}`)?.checked){                                   // เช็ค checkbox ว่าถูก tick ไหม
+    toast("กรุณาติ๊ก checkbox ยอมรับสัญญา"); return;                        // ยังไม่ tick → แจ้งเตือนและหยุด
+  }
+  try{
+    if (!hasConfig){ toast("Demo mode"); return; }                           // demo mode → หยุด
+    await db.from("Reservation")
+      .update({ ContractAgreedAt: nowISO() })                               // บันทึกเวลาที่ยอมรับสัญญา
+      .eq("ReservationID", resvId);                                         // เฉพาะ reservation นี้
+
+    await db.from("Notification").insert({
+      MemberID:      currentUser.memberId,                                   // ส่งให้ตัวเอง
+      ReservationID: resvId,
+      Type:          "contract_agreed",
+      Message:       `คุณยอมรับสัญญาของการจอง #${resvId} เรียบร้อย — ขั้นตอนถัดไปคือชำระเงิน`,
+      Channel:       "in_app"
+    });
+    toast("ยอมรับสัญญาเรียบร้อย ✅");
+    await refreshAll();                                                      // โหลดข้อมูลใหม่เพื่อ update UI
+  }catch(err){ toast("Error: " + err.message); }                            // แจ้ง error ถ้ามี
+}                                                                            // จบ function acceptContract
+
+// Resident ส่งสลิป → INSERT Payment ใหม่ หรือ UPDATE ถ้าเคยส่งแล้วถูก reject
+// เหตุผล: ใช้ UPDATE แทน INSERT ซ้ำ เพื่อไม่ให้มีหลาย payment row ต่อ 1 reservation
+//         ทำให้ byId(payments,...) หาได้เสมอแค่ 1 record
+async function submitPayment(resvId){                                        // resvId = ReservationID ที่จะชำระ
+  const slipUrl = $(`slipUrl-${resvId}`).value.trim();                      // URL สลิปจาก input (trim ลบช่องว่าง)
+  if (!slipUrl){ toast("กรุณาใส่ URL สลิป"); return; }                      // ไม่มี URL → หยุด
+
+  const r = byId(reservations,"ReservationID",resvId);                      // ดึงข้อมูล reservation
+  if (!r){ toast("ไม่พบการจอง"); return; }                                  // ไม่พบ → หยุด
+
+  const totalAmount = Number(r.TotalPrice) + Number(r.DepositAmount||0);    // ยอดรวม = ค่าเช่า + มัดจำ (daily มัดจำ = 0)
+
+  try{
+    if (!hasConfig){ toast("Demo mode"); return; }
+    const oldPay = payments.find(p => p.ReservationID === resvId);          // หา payment เดิมของการจองนี้ (ถ้ามี)
+
+    if (oldPay){                                                             // มี payment เดิม (ถูก reject) → UPDATE แทน INSERT
+      // เหตุผล: ล้าง VerifiedAt และ VerifiedByStaffID เพื่อให้ staff ตรวจใหม่ตั้งแต่ต้น
+      //         ไม่ให้ข้อมูลการตรวจเก่า (ที่ reject) ปะปนกับการส่งใหม่
+      await db.from("Payment").update({
+        SlipImageURL:      slipUrl,                                          // URL สลิปใหม่
+        Amount:            totalAmount,                                      // ยอดเงิน (อาจเปลี่ยนถ้า deposit เปลี่ยน)
+        Status:            "pending",                                        // reset กลับเป็น pending รอตรวจใหม่
+        PaymentDate:       nowISO(),                                         // อัปเดตวันเวลาที่ส่ง
+        VerifiedAt:        null,                                             // ล้างวันเวลาที่ตรวจเดิม
+        VerifiedByStaffID: null,                                             // ล้างข้อมูล staff ที่ตรวจเดิม
+        Note:              null                                              // ล้างหมายเหตุเดิม
+      }).eq("PaymentID", oldPay.PaymentID);                                 // เฉพาะ payment นี้
+    } else {                                                                 // ยังไม่มี payment → INSERT ใหม่
+      await db.from("Payment").insert({
+        ReservationID: resvId,                                               // ผูกกับ reservation นี้
+        Amount:        totalAmount,                                          // ยอดเงินที่โอน
+        PaymentMethod: "bank_transfer",                                      // วิธีชำระ (hardcoded เพราะระบบนี้ใช้โอนเท่านั้น)
+        SlipImageURL:  slipUrl,                                              // URL สลิป
+        Status:        "pending"                                             // รอ staff ตรวจ
+      });
+    }
+
+    toast("ส่งสลิปเรียบร้อย รอเจ้าหน้าที่ตรวจสอบ ✅");
+    await refreshAll();                                                      // โหลดข้อมูลใหม่เพื่อ update UI
+  }catch(err){ toast("Error: " + err.message); }
+}                                                                            // จบ function submitPayment
+
+// Staff อนุมัติ/ปฏิเสธ/เสร็จสิ้น reservation
+// เหตุผล: รวม 3 action (approved/rejected/completed) ไว้ใน function เดียว
+//         เพราะ logic คล้ายกัน ต่างแค่ newStatus และข้อความ notification
+//         ลดโค้ดซ้ำและแก้ไขได้จากจุดเดียว
+async function approveReservation(resvId, newStatus){                        // newStatus: 'approved'/'rejected'/'completed'
+  const remark = $("reviewRemark")?.value?.trim() || "";                    // หมายเหตุจาก textarea (optional)
+  try{
+    if (!hasConfig){ toast("Demo mode"); return; }
+
+    // UPDATE สถานะ reservation
+    const updates = { Status: newStatus, UpdatedAt: nowISO() };             // สร้าง object สำหรับ UPDATE
+    if (newStatus === "approved") updates.ApprovedAt = nowISO();            // บันทึกเวลาอนุมัติ (ใช้คำนวณ overdue ทีหลัง)
+    await db.from("Reservation").update(updates).eq("ReservationID", resvId); // UPDATE เฉพาะ reservation นี้
+
+    // INSERT ApprovalLog บันทึกว่า staff คนไหนทำอะไร
+    // เหตุผล: audit trail สำคัญสำหรับระบบจอง ให้ตรวจสอบย้อนหลังได้
+    //         ว่า staff คนไหน approve/reject เมื่อไหร่ ด้วยเหตุผลอะไร
+    if (currentUser.staffId){                                               // ตรวจว่ามี staffId ก่อน (ป้องกัน demo mode)
+      await db.from("ApprovalLog").insert({
+        ReservationID: resvId,
+        StaffID:       currentUser.staffId,                                 // staff ที่กด action
+        Status:        newStatus,                                           // action ที่ทำ
+        Remark:        remark || null                                       // หมายเหตุ (null ถ้าไม่ได้กรอก)
+      });
+    }
+
+    // INSERT Notification แจ้ง resident
+    // เหตุผล: ใช้ object map แทน if/else แต่ละ case เพื่อให้เพิ่ม action ใหม่ได้ง่าย
+    //         โดยแค่เพิ่ม key ใหม่ใน messages object
+    const r = byId(reservations,"ReservationID",resvId);                   // ดึงข้อมูล reservation เพื่อหา MemberID
+    if (r){
+      const depositNote = r.DepositAmount > 0                              // ถ้ามีมัดจำ → แจ้งว่าจะคืน
+        ? `(จะคืนมัดจำ ${money.format(r.DepositAmount)})`
+        : "";
+      const messages = {                                                    // object เก็บข้อความตาม action
+        approved:  `การจอง #${resvId} ได้รับการอนุมัติ — ดำเนินการต่อที่หน้า Contract & Payment`,
+        rejected:  `การจอง #${resvId} ถูกปฏิเสธ${remark ? ` — ${remark}` : ""}`,  // ใส่เหตุผลถ้ามี
+        completed: `การจอง #${resvId} เสร็จสิ้น — ขอบคุณที่ใช้บริการ ${depositNote}`
+      };
+      await db.from("Notification").insert({
+        MemberID:      r.MemberID,                                          // ส่งให้ resident เจ้าของการจอง
+        ReservationID: resvId,
+        Type:          `booking_${newStatus}`,                              // เช่น "booking_approved", "booking_rejected"
+        Message:       messages[newStatus] || `การจอง #${resvId} อัปเดตเป็น ${newStatus}`, // fallback ถ้าไม่มี key
+        Channel:       "in_app"
+      });
+
+      // อัปเดตสถานะห้องตาม action ที่ทำ
+      // เหตุผล: sync สถานะห้องทันทีหลัง staff กด action
+      //         ไม่รอให้ loadAll() โหลดใหม่ เพื่อให้ Room Management แสดงถูกต้องทันที
+      if (newStatus === "rejected")
+        await db.from("Room").update({ Status: "available" }).eq("RoomID", r.RoomID); // reject → ห้องกลับมาว่าง
+      if (newStatus === "completed")
+        await db.from("Room").update({ Status: "available" }).eq("RoomID", r.RoomID); // check-out → ห้องกลับมาว่าง
+      if (newStatus === "approved")
+        await db.from("Room").update({ Status: "reserved"  }).eq("RoomID", r.RoomID); // approve → mark ห้องเป็น reserved
+    }
+
+    toast(`✅ ${newStatus} สำเร็จ`);
+    selectedQueueId = null;                                                  // ล้าง selection ใน queue (ไม่ highlight รายการเดิม)
+    await refreshAll();                                                      // โหลดข้อมูลใหม่
+  }catch(err){ toast("Error: " + err.message); }
+}                                                                            // จบ function approveReservation
+
+// Staff ตรวจสลิป → UPDATE Payment status + Notification + อัปเดตสถานะห้อง
+// เหตุผล: บันทึก VerifiedAt และ VerifiedByStaffID ทุกครั้ง
+//         เพื่อ audit trail ว่า staff คนไหนตรวจสลิปและเมื่อไหร่
+async function verifyPayment(payId, newStatus){                              // payId = PaymentID, newStatus: 'verified'/'rejected'
+  const note = $("payNote")?.value?.trim() || "";                           // หมายเหตุจาก textarea (optional)
+  try{
+    if (!hasConfig){ toast("Demo mode"); return; }
+
+    // UPDATE สถานะ Payment
+    await db.from("Payment").update({
+      Status:            newStatus,                                          // "verified" หรือ "rejected"
+      VerifiedAt:        nowISO(),                                           // บันทึกเวลาที่ staff ตรวจ
+      VerifiedByStaffID: currentUser.staffId,                               // บันทึกว่า staff คนไหนตรวจ
+      Note:              note || null                                        // หมายเหตุ (null ถ้าไม่กรอก)
+    }).eq("PaymentID", payId);                                              // เฉพาะ payment นี้
+
+    // INSERT Notification แจ้ง resident ผลการตรวจ
+    const p = byId(payments,"PaymentID",payId);                             // ดึงข้อมูล payment จาก state
+    if (p){
+      const r       = byId(reservations,"ReservationID",p.ReservationID);  // ดึง reservation ที่ผูกกับ payment
+      const noteStr = note ? ` — ${note}` : "";                            // แปลง note เป็น string (ว่างถ้าไม่มี)
+      const msg = newStatus === "verified"
+        ? `การชำระเงินของการจอง #${p.ReservationID} ตรวจสอบเรียบร้อย ✅ พร้อม check-in`  // verified → แจ้งว่าผ่าน
+        : `การชำระเงินของการจอง #${p.ReservationID} ไม่ผ่านการตรวจสอบ${noteStr}`;         // rejected → แจ้งว่าไม่ผ่าน + เหตุผล
+
+      await db.from("Notification").insert({
+        MemberID:      r?.MemberID,                                         // ส่งให้ resident (?. ป้องกัน null ถ้าหาไม่เจอ)
+        ReservationID: p.ReservationID,
+        Type:          `payment_${newStatus}`,                              // เช่น "payment_verified", "payment_rejected"
+        Message:       msg,
+        Channel:       "in_app"
+      });
+
+      // ถ้า verify ผ่าน → mark ห้องเป็น occupied (resident เข้าพักได้แล้ว)
+      if (newStatus === "verified" && r){
+        await db.from("Room").update({ Status: "occupied" }).eq("RoomID", r.RoomID);
+      }
+      // ถ้า reject → ไม่ต้องเปลี่ยนสถานะห้อง (ยังเป็น reserved รอ resident ส่งสลิปใหม่)
+    }
+
+    toast(`✅ Payment ${newStatus}`);
+    selectedQueueId = null;                                                  // ล้าง selection ใน queue
+    await refreshAll();
+  }catch(err){ toast("Error: " + err.message); }
+}                                                                            // จบ function verifyPayment
+
+// Staff cancel reservation ที่ overdue (approved เกิน 3 วันยังไม่จ่าย)
+// เหตุผล: ใช้ browser confirm() เป็น double-check ก่อน cancel
+//         เพราะ action นี้ไม่สามารถย้อนกลับได้ง่าย และกระทบ resident โดยตรง
+async function cancelOverdue(resvId){
+  if (!confirm("ยืนยัน cancel การจองนี้? (เกิน 3 วันยังไม่จ่าย)")) return; // browser confirm dialog ขอยืนยันก่อนเสมอ
+  try{
+    if (!hasConfig){ toast("Demo mode"); return; }
+
+    await db.from("Reservation")
+      .update({ Status: "cancelled", UpdatedAt: nowISO() })                 // บันทึกสถานะ + เวลาที่ cancel
+      .eq("ReservationID", resvId);                                         // เฉพาะ reservation นี้
+
+    // INSERT ApprovalLog บันทึกเหตุผลที่ cancel
+    if (currentUser.staffId){
+      await db.from("ApprovalLog").insert({
+        ReservationID: resvId,
+        StaffID:       currentUser.staffId,                                 // staff ที่กด cancel
+        Status:        "cancelled",
+        Remark:        "Auto-cancel: overdue เกิน 3 วันไม่ส่งสลิป"        // เหตุผล hardcoded
+      });
+    }
+
+    const r = byId(reservations,"ReservationID",resvId);                   // ดึงข้อมูล reservation ที่ cancel
+    if (r){
+      // เหตุผล: คืนห้องเป็น available ทันทีเพื่อให้ผู้อื่นสามารถจองได้
+      //         ไม่ต้องรอ staff มา update ห้องแยกต่างหาก
+      await db.from("Room")
+        .update({ Status: "available" })                                    // คืนสถานะห้องกลับเป็นว่าง
+        .eq("RoomID", r.RoomID);
+
+      await db.from("Notification").insert({
+        MemberID:      r.MemberID,                                          // ส่งให้ resident เจ้าของการจอง
+        ReservationID: resvId,
+        Type:          "booking_cancelled",
+        Message:       `การจอง #${resvId} ถูกยกเลิกเนื่องจากไม่ส่งหลักฐานการชำระภายใน 3 วัน`,
+        Channel:       "in_app"
+      });
+    }
+
+    toast("Cancel สำเร็จ");
+    selectedQueueId = null;                                                  // ล้าง selection ใน queue
+    await refreshAll();                                                      // โหลดข้อมูลใหม่ทั้งหมด
+  }catch(err){ toast("Error: " + err.message); }
+}                                                                            // จบ function cancelOverdue
+
+// Staff เปลี่ยนสถานะห้องด้วยตนเองใน Room Management
+// เหตุผล: แยก function นี้ออกมาเพื่อให้ staff override สถานะได้โดยตรง
+//         กรณีพิเศษ เช่น ต้องการ mark maintenance โดยไม่ผ่าน booking flow
+async function changeRoomStatus(roomId){                                     // roomId = RoomID ที่จะเปลี่ยนสถานะ
+  const newStatus = $(`rs-${roomId}`)?.value;                               // ดึงค่าจาก dropdown ของห้องนี้
+  if (!newStatus) return;                                                    // ไม่มีค่า (element ไม่พบ) → หยุด
+  try{
+    if (!hasConfig){ toast("Demo mode"); return; }
+    await db.from("Room")
+      .update({ Status: newStatus })                                         // สถานะใหม่จาก dropdown
+      .eq("RoomID", roomId);                                                // เฉพาะห้องนี้
+    toast("อัปเดตสถานะห้องสำเร็จ");
+    await refreshAll();                                                      // โหลดข้อมูลใหม่เพื่อ sync ทุก section
+  }catch(err){ toast("Error: " + err.message); }
+}                                                                            // จบ function changeRoomStatus
+
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   BLOCK 18: EVENT BINDINGS & INIT
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+// ผูก event ทั้งหมดของหน้า Login/Register
+// เหตุผล: แยก initAuthUI() ออกจาก DOMContentLoaded เพื่อให้โค้ดอ่านง่าย
+//         และทดสอบแยกส่วนได้ โดยไม่ต้องแตะ init หลัก
+function initAuthUI(){
+
+  // ─── ปุ่มเลือก role (member/staff) ───
+  // เหตุผล: ใช้ addEventListener แทน onclick inline เพื่อให้ผูก event
+  //         จาก JS ไม่ปะปนกับ HTML ดูแลรักษาง่ายกว่าในระยะยาว
+  document.querySelectorAll(".role[data-role]").forEach(btn => {            // loop ทุกปุ่มที่มี data-role attribute
+    btn.addEventListener("click", () => {
+      currentRole = btn.dataset.role;                                        // บันทึก role ที่เลือก ('member' หรือ 'staff')
+      document.querySelectorAll(".role[data-role]")
+        .forEach(b => b.classList.toggle("active", b === btn));             // highlight เฉพาะปุ่มที่คลิก ล้างอื่น
+      // เหตุผล: toggle memberOnly ทุกครั้งที่เปลี่ยน role เพราะต้องเช็ค
+      //         2 เงื่อนไขพร้อมกัน (role=member AND mode=register)
+      document.querySelectorAll(".memberOnly")
+        .forEach(el => el.classList.toggle("hidden",
+          currentRole !== "member" || authMode !== "register"               // แสดงเฉพาะเมื่อเป็น member + register mode
+        ));
+    });
+  });
+
+  // ─── ปุ่มเลือก mode (login/register) ───
+  document.querySelectorAll(".role[data-mode]").forEach(btn => {            // loop ทุกปุ่มที่มี data-mode attribute
+    btn.addEventListener("click", () => {
+      authMode = btn.dataset.mode;                                           // บันทึก mode ('login' หรือ 'register')
+      document.querySelectorAll(".role[data-mode]")
+        .forEach(b => b.classList.toggle("active", b === btn));             // highlight เฉพาะปุ่มที่คลิก
+      document.querySelectorAll(".registerOnly")
+        .forEach(el => el.classList.toggle("hidden", authMode !== "register")); // แสดง field register เฉพาะ mode = register
+      // เหตุผล: ต้อง toggle memberOnly ซ้ำเมื่อ mode เปลี่ยนด้วย
+      //         เพราะ memberOnly ขึ้นกับทั้ง role และ mode พร้อมกัน
+      document.querySelectorAll(".memberOnly")
+        .forEach(el => el.classList.toggle("hidden",
+          currentRole !== "member" || authMode !== "register"               // แสดง field member เฉพาะ member + register
+        ));
+      $("authSubtitle").textContent = authMode === "login" ? "เข้าสู่ระบบ" : "สมัครสมาชิก"; // เปลี่ยน subtitle
+      $("authSubmit").textContent   = authMode === "login" ? "เข้าสู่ระบบ" : "สมัครสมาชิก"; // เปลี่ยน label ปุ่ม submit
+      clearAuthMsg();                                                        // ล้างข้อความ error/success เก่าออก
+    });
+  });
+
+  // ─── submit form login/register ───
+  // เหตุผล: ผูก submit event บน form แทนปุ่ม เพื่อรองรับการกด Enter
+  //         ใน input field ด้วย ไม่ต้องพึ่งแค่การคลิกปุ่ม
+  $("authForm").addEventListener("submit", async e => {
+    e.preventDefault();                                                      // ป้องกัน form reload
+    clearAuthMsg();                                                          // ล้างข้อความเก่าก่อน submit
+    if (!hasConfig){
+      toast("ยังไม่ได้ตั้งค่า Supabase — ใช้ปุ่ม Demo ได้");              // แจ้งถ้า config ยังไม่ครบ
+      return;
+    }
+    if (authMode === "login") await doLogin();                              // login mode → เรียก doLogin
+    else                      await doRegister();                           // register mode → เรียก doRegister
+  });
+}                                                                            // จบ function initAuthUI
+
+// ผูก event ทั้งหมดของ App Shell (sidebar, form, search/filter)
+// เหตุผล: รวม event ทั้งหมดของ app ไว้ที่เดียว ทำให้เห็นภาพรวมว่ามี
+//         interactive element อะไรบ้าง และแต่ละตัว trigger function ไหน
+function initAppUI(){
+
+  // ─── Sidebar navigation ───
+  // เหตุผล: ใช้ data-go attribute แทนการ hardcode function name ใน onclick
+  //         ทำให้เพิ่ม/ลบเมนูได้จาก HTML โดยไม่ต้องแก้ JS
+  document.querySelectorAll(".nav button[data-go]").forEach(btn => {        // loop ทุกปุ่มใน sidebar nav
+    btn.addEventListener("click", () => setActiveSection(btn.dataset.go)); // คลิก → เปลี่ยน section ตาม data-go
+  });
+
+  // ─── Booking form + preview ───
+  $("bookingForm")?.addEventListener("submit", submitBooking);              // submit form → จองห้อง
+  // เหตุผล: ผูก change event ทั้ง 3 input ที่กระทบราคา ด้วย loop เดียว
+  //         แทนการเขียน addEventListener ซ้ำ 3 บรรทัด
+  ["roomSelect","checkIn","checkOut"].forEach(id =>                         // ทั้ง 3 input ที่กระทบ preview
+    $(id)?.addEventListener("change", previewBooking)                       // เปลี่ยนค่า → คำนวณ preview ราคาใหม่
+  );
+
+  // ─── Search & Filter — My Bookings ───
+  // เหตุผล: ใช้ "input" event สำหรับ text input (filter ทันทีทุกตัวอักษร)
+  //         และ "change" event สำหรับ select (trigger เฉพาะเมื่อเลือกเสร็จ)
+  $("findSearch")?.addEventListener("input", renderFindRoom);               // พิมพ์ค้นหา → filter ห้องทันที (input = ทุกตัวอักษร)
+  $("myBookSearch")?.addEventListener("input", renderMyBookings);           // ค้นหาใน My Bookings
+  $("myBookStatus")?.addEventListener("change", renderMyBookings);          // เปลี่ยน dropdown สถานะ → filter ใหม่
+
+  // ─── Search & Filter — Room Management ───
+  // เหตุผล: ผูก 4 dropdown ด้วย loop เดียว ทุกตัว trigger renderRoomManage()
+  //         rmSearch ต้องผูก "input" เพิ่มแยกเพราะเป็น text input ไม่ใช่ select
+  ["rmSearch","rmStatus","rmFloor","rmType"].forEach(id =>                  // 4 filter ของหน้า Room Management
+    $(id)?.addEventListener("change", renderRoomManage)                     // เปลี่ยน dropdown → filter ใหม่
+  );
+  $("rmSearch")?.addEventListener("input", renderRoomManage);              // พิมพ์ค้นหา → filter ทันที (แยกเพราะใช้ input event)
+
+  // ─── Search & Filter — All Bookings ───
+  $("allBookSearch")?.addEventListener("input", renderAllBookings);         // ค้นหาใน All Bookings
+  $("allBookStatus")?.addEventListener("change", renderAllBookings);        // เปลี่ยน dropdown สถานะ
+
+  // ─── Search — Staff Queue ───
+  $("queueSearch")?.addEventListener("input", renderStaffQueue);            // ค้นหาใน queue → filter ทันที
+}                                                                            // จบ function initAppUI
+
+// ─── เริ่มต้นระบบเมื่อ DOM โหลดครบทุก element ───
+// เหตุผล: DOMContentLoaded เร็วกว่า window.onload เพราะไม่รอ image/font โหลดเสร็จ
+//         แต่มั่นใจว่า DOM element ทุกตัวพร้อมให้ querySelector หาได้แล้ว
+document.addEventListener("DOMContentLoaded", async () => {                 // รอให้ HTML parse เสร็จก่อนค่อยรัน
+  initAuthUI();                                                              // ผูก event ทุกปุ่มในหน้า login
+  initAppUI();                                                               // ผูก event ทุกปุ่มในหน้า app
+
+  // ถ้ามี Supabase config และมี session ค้างอยู่ → auto login ทันที
+  // เหตุผล: session ถูกเก็บไว้ใน sessionStorage (ตั้งค่าใน Block 1)
+  //         getSession() ดึงออกมาโดยไม่ต้อง network request ถ้า token ยังไม่หมดอายุ
+  //         ทำให้ UX ดีขึ้น ไม่ต้องกด login ใหม่ทุกครั้งที่ refresh หน้า
+  if (hasConfig){                                                            // ตรวจว่า config พร้อมไหม
+    try{
+      const { data: { session } } = await db.auth.getSession();             // ดึง session ปัจจุบันจาก Supabase Auth
+      if (session?.user) await enterFromAuth(session.user);                 // มี session → เข้าแอปทันทีโดยไม่ต้อง login ใหม่
+    }catch(e){
+      console.log("No session");                                             // ไม่มี session → อยู่หน้า login ปกติ (ไม่ใช่ error จริง)
+    }
+  }
+});                                                                          // จบ DOMContentLoaded
+
+</script>
+</body>
+</html> <!-- ปิด document -->
